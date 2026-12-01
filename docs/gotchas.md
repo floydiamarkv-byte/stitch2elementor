@@ -153,7 +153,9 @@ For pages with many repeated patterns, write a script to generate the JSON. Use 
 **Problem:** Massive JSON via WordPress REST API triggers WAF "406 Not Acceptable".
 
 **Best approach:**
-- Use direct PHP injection via FTP (`sync_and_inject.js`) that bypasses WAF by processing JSON files server-side.
+- Use server-side injection: subir el payload a `uploads/s2e_payloads/` y aplicarlo con el mu-plugin
+  `pipeline/deploy_elementor.php` (verifica SHA256 y respalda antes de escribir), de modo que el WAF
+  nunca vea el JSON en el cuerpo de una petición.
 - Never use API-based `update_page_from_file` for large payloads on shared hosting.
 
 ---
@@ -162,8 +164,10 @@ For pages with many repeated patterns, write a script to generate the JSON. Use 
 
 **Problem:** Standard page-update endpoints fail for Global Headers and Footers because they are `elementor_library` Custom Post Types.
 
-**Current solution (V4.3):**
-- Use `create_hf_native.php` to programmatically create entries in `elementor_library` with `wp_insert_post()` and inject `_elementor_data` via `update_post_meta()`.
+**Current solution:**
+- Crear las entradas en `elementor_library` por `novamira/run-wp-cli` (o `novamira/execute-php`), con
+  `wp_insert_post()` para el CPT y `update_post_meta($id, '_elementor_data', wp_slash($json))` para el payload.
+  No se embarca ningún PHP específico de header/footer: el paso es del agente en E4, con estos primitivos.
 - Set display conditions via `update_post_meta($id, '_elementor_conditions', ['include/general'])` for site-wide display.
 - Auto-discover WP menus by name and inject their `term_id` into `nav-menu` widget settings.
 - Always purge duplicates before injection to prevent stacking.
@@ -225,12 +229,14 @@ Build a recursive DOM parser (Node.js `cheerio` / Python `BeautifulSoup`):
 
 **Problem:** After injecting `_elementor_data` via direct DB writes, Elementor serves cached CSS and the rendered page doesn't reflect changes.
 
-**Solution:** Always execute `flush_cache.php` at the end of any injection pipeline. The script runs:
-1. `flush_rewrite_rules()` — refreshes permalinks
-2. Elementor CSS cache clear via `Plugin::instance()->files_manager->clear_cache()`
-3. Elementor Library sync via `Source_Local::get_data()` refresh
+**Solution:** Always run the E4.5 purge step — `pipeline/purge_and_verify.py` verifica por HTTP que la
+versión servida ya es la nueva, después de que el agente ejecute la purga multinivel vía Novamira:
+1. `wp elementor flush-css` — regenera el CSS compilado del post
+2. `wp cache flush` — vacía object cache y transients
+3. Purga del caché de página del hosting (`Endurance_Page_Cache::purge_all()` cuando existe)
+4. `delete_post_meta($id, '_elementor_css')` + `post_content` vacío para forzar el render Canvas
 
-**Rule:** This is NOT optional. Every run of `sync_and_inject.js` must call `flush_cache.php` as its final step.
+**Rule:** This is NOT optional. Ningún deploy se declara terminado sin `purge_and_verify.py` (exit 0).
 
 ---
 
@@ -244,7 +250,7 @@ Build a recursive DOM parser (Node.js `cheerio` / Python `BeautifulSoup`):
 
 ## 20. Submodule Push Operations
 
-**Problem:** Running `git commit` and `git push` from the root repository (e.g., parent project workspace) does not automatically push commits made inside a git submodule (e.g., `.agents/skills/stitch2elementor`).
+**Problem:** Running `git commit` and `git push` from the parent repository does not automatically push commits made inside a git submodule (e.g., a skill vendored under `.agent/skills/`).
 
 **Best approach:**
 - Always `cd` into the specific submodule directory before running `git add`, `git commit`, and `git push` for skill-specific changes.
@@ -254,7 +260,7 @@ Build a recursive DOM parser (Node.js `cheerio` / Python `BeautifulSoup`):
 
 ## 21. FTP Async Cleanup and process.exit(1)
 
-**Problem:** Using `process.exit(1)` synchronously in Node.js scripts (like `sync_and_inject.js`) aborts execution immediately, leaving temporary PHP scripts or JSON payloads abandoned on the FTP server if an error occurs mid-pipeline.
+**Problem:** Using `process.exit(1)` synchronously in Node.js deployment scripts aborts execution immediately, leaving temporary PHP scripts or JSON payloads abandoned on the FTP server if an error occurs mid-pipeline.
 
 **Best approach:**
 - Never use `process.exit(1)` directly in the main logic if there are pending remote cleanup tasks.

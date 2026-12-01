@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nexo Estudio — Producto digital de punta a punta</title>
+  <meta name="description" content="Estudio de producto digital: investigación, diseño e ingeniería en un solo equipo para lanzar interfaces que convierten.">
+  <style>
+    :root { --ink:#0B111C; --paper:#F7FAFF; --muted:#C7D2E0; --brand:#12A150; --line:#3A4759; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--ink); color:var(--paper);
+           font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .s2e-page { max-width:1240px; margin:0 auto; padding:0 20px; }
+    .site-header { display:flex; align-items:center; justify-content:space-between;
+                   gap:24px; padding:18px 0; }
+    .site-header .brand img { height:48px; width:auto; display:block; }
+    .site-nav { display:flex; gap:18px; }
+    .site-nav a { color:var(--paper); text-decoration:none; font-size:14px; }
+    .btn { display:inline-block; padding:12px 20px; border-radius:10px; text-decoration:none;
+           font-weight:600; font-size:15px; }
+    .btn-primary { background:var(--brand); color:#fff; }
+    .btn-ghost { border:1px solid var(--line); color:var(--paper); }
+    .hero { display:flex; gap:32px; align-items:center; padding:48px 0; }
+    .hero-copy, .hero-media { flex:1 1 50%; min-width:0; }
+    h1 { font-size:44px; line-height:1.1; margin:0 0 16px; }
+    h2 { font-size:32px; margin:0 0 20px; }
+    h3 { font-size:20px; margin:0 0 8px; }
+    p { color:var(--muted); line-height:1.6; margin:0 0 16px; }
+    .hero-actions { display:flex; gap:12px; }
+    .hero-media img, .card img { width:100%; height:auto; border-radius:14px; display:block; }
+    .features { padding:48px 0; }
+    .grid-bento { display:grid; grid-template-columns:repeat(3, 1fr); gap:24px; }
+    .card { background:#111A28; border:1px solid #1E2A3B; border-radius:16px; padding:18px; }
+    .card img { max-height:160px; object-fit:cover; margin-bottom:12px; }
+    .cta-final { padding:56px 0; text-align:center; }
+    .site-footer { padding:28px 0; color:#8FA1B8; font-size:14px;
+                   border-top:1px solid #1E2A3B; margin-top:24px; }
+    .site-footer a { color:#8FA1B8; }
+    @media (max-width:768px) {
+      .hero { flex-direction:column; }
+      .grid-bento { grid-template-columns:1fr; }
+      h1 { font-size:28px; }
+      .site-header { flex-wrap:wrap; }
+    }
+  </style>
+</head>
+<body>
+  <div class="s2e-page">
+    <header class="site-header">
+      <a class="brand" href="/"><img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='48'><rect width='160' height='48' rx='8' fill='%2312A150'/><text x='80' y='31' font-family='sans-serif' font-size='18' fill='white' text-anchor='middle'>NEXO</text></svg>" alt="Nexo Estudio logo" height="48"></a>
+      <nav class="site-nav" aria-label="Principal">
+        <a href="/servicios">Servicios</a>
+        <a href="/casos">Casos</a>
+        <a href="/contacto">Contacto</a>
+      </nav>
+      <a class="btn btn-primary" href="https://wa.me/000000000?text=Hola">Hablemos</a>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <h1>Producto digital de punta a punta</h1>
+          <p>Un solo equipo para investigar, diseñar y construir interfaces que convierten visitas en clientes.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="/contacto">Agendar diagnóstico</a>
+            <a class="btn btn-ghost" href="/casos">Ver casos</a>
+          </div>
+        </div>
+        <div class="hero-media">
+          <img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='960' height='540'><rect width='960' height='540' fill='%231B3B63'/><circle cx='480' cy='270' r='120' fill='%2312A150' opacity='.6'/></svg>" alt="hero · Panel de producto en escritorio" width="960" height="540">
+        </div>
+      </section>
+
+      <section class="features">
+        <h2>Tres frentes, un mismo hilo</h2>
+        <div class="grid-bento">
+          <article class="card">
+            <img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='320' height='160'><rect width='320' height='160' fill='%23223B5C'/></svg>" alt="Icono de investigación" width="320" height="160">
+            <h3>Investigación aplicada</h3>
+            <p>Entrevistas y analítica para decidir con evidencia, no con opiniones.</p>
+          </article>
+          <article class="card">
+            <img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='320' height='160'><rect width='320' height='160' fill='%23285040'/></svg>" alt="Icono de diseño" width="320" height="160">
+            <h3>Diseño de sistema</h3>
+            <p>Tokens, componentes y documentación que sobreviven al rediseño.</p>
+          </article>
+          <article class="card">
+            <img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='320' height='160'><rect width='320' height='160' fill='%23322B52'/></svg>" alt="Icono de ingeniería" width="320" height="160">
+            <h3>Ingeniería cuidada</h3>
+            <p>Código accesible, medido y desplegable sin sobresaltos.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="cta-final">
+        <h2>¿Empezamos por el diagnóstico?</h2>
+        <p>Treinta minutos para mapear el problema y proponer el siguiente paso.</p>
+        <a class="btn btn-primary" href="/contacto">Reservar llamada</a>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>Nexo Estudio — Trabajo remoto desde Latinoamérica.</p>
+      <p><a href="/privacidad">Privacidad</a></p>
+    </footer>
+  </div>
+</body>
+</html>

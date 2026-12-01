@@ -24,6 +24,16 @@ Validaciones (SSOT: elementor_schema.json + Guardrails Prose->Code):
       ⇒ error con sugerencia de widget nativo; --allow-opaque-html lo degrada a warning
   E14 Marcador de despliegue presente en alts de imagen (--expect-marker, R24)
   E15 Detección de estructuras legacy section/column (--strict-v4 convierte en ERROR, R17)
+  E16 R17 positiva: todo elType=container declara container_type ∈ {flex, grid}
+  E20 URL de imagen absoluta: los widgets image con src relativo (assets/x.webp) resuelven
+      a https://assets/... en WordPress y quedan rotos; usar --asset-base al compilar
+  E18 (--css) Clases huérfanas del espacio propio: toda clase s2e-/ws- o utilidad Tailwind
+      emitida al payload debe existir como selector en el CSS maestro (cero falsos positivos:
+      no se evalúan clases de tema ni de plugins)
+  E19 (--css) Prohibido !important en color/font-size fuera de media queries: son propiedades
+      que el cliente edita en el panel y el CSS maestro las pisaría
+  E17 Clave de clases correcta por tipo (Lección 26bis, Elementor 4.2.2):
+      contenedores usan css_classes; _css_classes en un contenedor se ignora en silencio
 
 Uso:
     python3 lint_elementor_json.py page_elementor.json [--css styles.css] [--meta meta.json] \
@@ -120,10 +130,28 @@ class Linter:
             if size is not None and not (lo <= size <= hi):
                 self.err("E4", path, f"boxed_width.size={size!r} fuera de [{lo},{hi}] (R6)")
         
-        # E11 (ex-R10): todo container flex tiene flex_direction_mobile:column y width_mobile:100%
+        # E11 (ex-R10): todo container flex apila en móvil, SALVO que el autor haya
+        # declarado keep_row_mobile (header con logo + hamburguesa, pares de CTA,
+        # filas de iconos). Apilarlos por obediencia literal rompía la cabecera móvil.
         if el.get("elements") or el.get("elType") in ("container", "section"):
-            if s.get("flex_direction_mobile") != "column":
-                self.err("E11", path, "falta flex_direction_mobile=column en contenedor flex (E11/ex-R10)")
+            is_grid = str(s.get("container_type", "")).lower() == "grid"
+            fdm = s.get("flex_direction_mobile")
+            # El marcador puede venir por clave (_ws_keep_row) o por clase (s2e-keep-row),
+            # porque Elementor purga las claves _ws_* al re-guardar desde el editor.
+            keep_row = bool(s.get("_ws_keep_row")) or "s2e-keep-row" in str(s.get("css_classes", ""))
+            if keep_row:
+                if fdm != "row":
+                    self.err("E11", path,
+                             "keep_row_mobile declarado pero flex_direction_mobile != 'row'")
+            elif is_grid:
+                # Un grid no apila por flex; exige sus propios breakpoints (E17).
+                if not s.get("grid_columns_grid_mobile"):
+                    self.err("E11", path,
+                             "grid sin grid_columns_grid_mobile (define 1 columna en móvil)")
+            elif fdm != "column":
+                self.err("E11", path,
+                         "falta flex_direction_mobile=column en contenedor flex (E11/ex-R10); "
+                         "si la fila debe seguir en fila en móvil, declarar keep_row_mobile")
             wm = s.get("width_mobile", {})
             size_wm = wm.get("size") if isinstance(wm, dict) else wm
             if size_wm != 100:
@@ -249,6 +277,54 @@ class Linter:
         else:
             self.err("E13", path, msg)
 
+    # -- E18/E19: CSS maestro (solo si se pasa --css) --------------------
+    TAILWIND_UTIL = re.compile(
+        r"^(?:flex|grid|gap-|p[xytrbl]?-|m[xytrbl]?-|text-|bg-|w-|h-|"
+        r"(?:sm|md|lg|xl):)", re.I)
+
+    def _owned_class(self, cls):
+        """¿La clase pertenece al espacio que el skill controla?"""
+        return cls.startswith(("s2e-", "ws-")) or bool(self.TAILWIND_UTIL.match(cls))
+
+    @staticmethod
+    def _strip_media(css_text):
+        """Elimina bloques @media (con anidamiento) para evaluar solo reglas base."""
+        out, i, n = [], 0, len(css_text)
+        while i < n:
+            m = re.compile(r"@media[^{]*\{", re.I).search(css_text, i)
+            if not m:
+                out.append(css_text[i:]); break
+            out.append(css_text[i:m.start()])
+            depth, j = 0, m.end() - 1
+            while j < n:
+                if css_text[j] == "{": depth += 1
+                elif css_text[j] == "}":
+                    depth -= 1
+                    if depth == 0: break
+                j += 1
+            i = j + 1
+        return "".join(out)
+
+    def check_master_css(self, payload_classes, css_text):
+        if not css_text:
+            return
+        selectors = set(re.findall(r"\.([A-Za-z0-9_-]+)", css_text))
+        for cls in sorted(payload_classes):
+            if not self._owned_class(cls):
+                continue          # clases de tema/plugins: fuera de alcance (cero falsos positivos)
+            if cls not in selectors:
+                self.err("E18", "$css",
+                         f"clase '{cls}' emitida al payload pero ausente del CSS maestro "
+                         "(E18): el estilo morirá en silencio")
+        # E19: !important sobre propiedades editables, fuera de @media
+        base_css = self._strip_media(css_text)
+        for block in re.finditer(r"([^{}]+)\{([^{}]*)\}", base_css, re.S):
+            decls = block.group(2)
+            for m in re.finditer(r"(color|font-size)\s*:\s*[^;]+!\s*important", decls, re.I):
+                self.err("E19", "$css",
+                         f"'{m.group(1)}: … !important' en regla base: el CSS maestro pisaría "
+                         "una propiedad editable en el panel de Elementor (E19/R15)")
+
     # -- E14: marcador de despliegue (R24) ------------------------------
     def check_deploy_marker(self, elements):
         if not self.expect_marker:
@@ -283,6 +359,15 @@ class Linter:
             self.warn("E7", path, "contenedor con elements vacío")
         return True
 
+    def _iter_all(self, node):
+        if isinstance(node, list):
+            for x in node:
+                yield from self._iter_all(x)
+        elif isinstance(node, dict):
+            yield node
+            for child in node.get("elements") or []:
+                yield from self._iter_all(child)
+
     # -- recorrido -------------------------------------------------------------
     def walk(self, el, path, is_root=False):
         if not isinstance(el, dict):
@@ -294,11 +379,40 @@ class Linter:
         # -- E15: estructuras legacy (R17) ----------------------------------
         if el.get("elType") in ("section", "column"):
             msg = (f"elType legacy '{el.get('elType')}' — R17 exige Flexbox Containers "
-                   "('container'); migrar o compilar con scripts/")
+                   "('container'); migrar o recompilar con pipeline/compile_ir_to_elementor.py")
             if self.strict_v4:
                 self.err("E15", path, msg)
             else:
                 self.warn("E15", path, msg)
+
+        # -- E16: R17 positiva — container_type obligatorio ------------------
+        if el.get("elType") == "container":
+            ct = (el.get("settings") or {}).get("container_type")
+            if ct not in ("flex", "grid"):
+                self.err("E16", path,
+                         f"container sin container_type flex/grid (valor: {ct!r}) — "
+                         "R17 exige Flexbox Container explícito")
+
+        # -- E20: URL de imagen absoluta -------------------------------------
+        if el.get("elType") == "widget" and el.get("widgetType") == "image":
+            url = str(((el.get("settings") or {}).get("image") or {}).get("url", "")).strip()
+            if url and not url.startswith(("http://", "https://", "//", "data:")):
+                self.err("E20", path,
+                         f"imagen con src relativo ({url!r}) — en WordPress resuelve a "
+                         "https://<host-relativo>/… y rompe; recompilar con --asset-base")
+
+        # -- E17: clave de clases por tipo de nodo (Lección 26bis) -----------
+        s_cfg = el.get("settings") or {}
+        if el.get("elType") == "container":
+            if s_cfg.get("_css_classes"):
+                self.err("E17", path,
+                         "contenedor con '_css_classes' — Elementor 4.2.2 lo ignora en "
+                         "silencio; usar 'css_classes' (Lección 26bis)")
+        elif el.get("elType") == "widget":
+            if s_cfg.get("css_classes"):
+                self.err("E17", path,
+                         "widget con 'css_classes' — los widgets usan '_css_classes'; "
+                         "la clave sin guion bajo se ignora en silencio (Lección 26bis)")
 
         if el.get("elType") in ("container", "section"):
             self.check_container(el, path, is_root)
@@ -338,6 +452,14 @@ class Linter:
             
         for i, el in enumerate(elements_data):
             self.walk(el, f"$[{i}]", is_root=True)
+
+        payload_classes = set()
+        for el in self._iter_all(elements_data):
+            for key in ("css_classes", "_css_classes"):
+                val = (el.get("settings") or {}).get(key)
+                if isinstance(val, str):
+                    payload_classes.update(val.split())
+        self.check_master_css(payload_classes, custom_css)
 
         self.check_deploy_marker(elements_data)
             

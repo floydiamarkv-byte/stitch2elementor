@@ -29,10 +29,9 @@ try {
     const fs = require('fs');
     const path = require('path');
     const candidatePaths = [
-      path.resolve(__dirname, '../node_modules/playwright'),
-      path.resolve(__dirname, '../node_modules/playwright-core'),
-      path.resolve(__dirname, '../../node_modules/playwright'),
-      path.resolve(__dirname, '../../node_modules/playwright-core')
+      path.resolve(__dirname, '../../visual-tester/node_modules/playwright'),
+      path.resolve(__dirname, '../../../SCRIPTS/playwright-runner/node_modules/playwright-core'),
+      path.resolve(__dirname, '../../../FLOYDIA/SUBTOOLS/STITCH2ELEMENTOR/repo/node_modules/playwright')
     ];
     for (const p of candidatePaths) {
       if (fs.existsSync(p)) {
@@ -40,7 +39,7 @@ try {
       }
     }
     if (!chromium) {
-      console.error('ERROR: no se pudo cargar playwright. Instale playwright (npm install playwright) o defina NODE_PATH.');
+      console.error('ERROR: no se pudo cargar playwright. Instale playwright o defina NODE_PATH.');
       process.exit(2);
     }
   }

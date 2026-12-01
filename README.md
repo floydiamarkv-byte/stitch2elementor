@@ -4,24 +4,21 @@
 
 # ⚡ `stitch2elementor` (v27.0.0)
 
-[![CI](https://github.com/floydiamarkv-byte/stitch2elementor/actions/workflows/ci.yml/badge.svg)](https://github.com/floydiamarkv-byte/stitch2elementor/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-
 ### **The Universal Deterministic Bridge: Google Stitch AI ➔ WordPress Elementor & Static Web**
 
 *Turn any AI coding agent into a zero-hallucination frontend engineer that compiles generative UI designs into production-ready, client-editable Elementor Flexbox Containers and blazing-fast Static HTML.*
 
 [![Floydia Project](https://img.shields.io/badge/Powered%20By-Floydia-00E676.svg?style=for-the-badge&logo=crystal&logoColor=white&labelColor=18181b)](https://floydia.site)
-[![GitHub Stars](https://img.shields.io/github/stars/floydiamarkv-byte/stitch2elementor?style=for-the-badge&logo=github&color=ffd600&labelColor=18181b)](https://github.com/floydiamarkv-byte/stitch2elementor/stargazers)
+[![GitHub Stars](https://img.shields.io/github/stars/eliuhads/stitch2elementor?style=for-the-badge&logo=github&color=ffd600&labelColor=18181b)](https://github.com/eliuhads/stitch2elementor/stargazers)
 [![Version](https://img.shields.io/badge/version-27.0.0-00e676.svg?style=for-the-badge&labelColor=18181b)](CHANGELOG.md)
-[![Novamira MCP](https://img.shields.io/badge/Novamira%20MCP-SSOT%20Ready-00bcd4.svg?style=for-the-badge&logo=wordpress&logoColor=white&labelColor=18181b)](https://github.com/floydiamarkv-byte/stitch2elementor)
+[![Novamira MCP](https://img.shields.io/badge/Novamira%20MCP-SSOT%20Ready-00bcd4.svg?style=for-the-badge&logo=wordpress&logoColor=white&labelColor=18181b)](https://github.com/eliuhads/stitch2elementor)
 [![Elementor v4](https://img.shields.io/badge/Elementor-Atomic%20Flexbox%20v4-ff6d00.svg?style=for-the-badge&logo=elementor&logoColor=white&labelColor=18181b)](https://elementor.com)
 [![Python Stdlib](https://img.shields.io/badge/Python-3.10%2B%20(Zero--Deps)-3776ab.svg?style=for-the-badge&logo=python&logoColor=white&labelColor=18181b)](https://python.org)
 [![License](https://img.shields.io/badge/License-MIT-a855f7.svg?style=for-the-badge&labelColor=18181b)](LICENSE)
 
 <br/>
 
-[🌟 Star on GitHub](https://github.com/floydiamarkv-byte/stitch2elementor) • [🚀 Quick Start](#-quick-start) • [🏛️ Architecture](#-pipeline-architecture) • [🤖 Multi-Agent Setup](#-universal-ai-agent-compatibility) • [🛡️ 27 Anti-Error Rules](#-the-27-battle-tested-anti-error-rules-r0r26)
+[🌟 Star on GitHub](https://github.com/eliuhads/stitch2elementor) • [🚀 Quick Start](#-quick-start) • [🏛️ Architecture](#-pipeline-architecture) • [🤖 Multi-Agent Setup](#-universal-ai-agent-compatibility) • [🛡️ 27 Anti-Error Rules](#-the-27-battle-tested-anti-error-rules-r0r26)
 
 </div>
 
@@ -211,7 +208,7 @@ Target Mode:  [E] Elementor Canvas (WP)  |  [S] Static HTML (Python)
 
 ### 1. Clone Repository
 ```bash
-git clone https://github.com/floydiamarkv-byte/stitch2elementor.git
+git clone https://github.com/eliuhads/stitch2elementor.git
 cd stitch2elementor
 ```
 
@@ -238,7 +235,7 @@ Copy `SKILL.md` and the `pipeline/` directory into your agent workspace (e.g., `
 `stitch2elementor` is an open-source engineering initiative by **[Floydia](https://floydia.site)** for the modern AI pair-programming era.
 
 * 🌟 **Star this Repo**: If this tool saves you hours of UI debugging, please leave a star!
-* 🐛 **Report Issues**: Found a specific Elementor edge-case? Open an [Issue](https://github.com/floydiamarkv-byte/stitch2elementor/issues).
+* 🐛 **Report Issues**: Found a specific Elementor edge-case? Open an [Issue](https://github.com/eliuhads/stitch2elementor/issues).
 * 💡 **Pull Requests**: Compiler optimizations, new widget handlers, and agent presets are welcome!
 
 ---
@@ -250,6 +247,6 @@ Copy `SKILL.md` and the `pipeline/` directory into your agent workspace (e.g., `
 </a>
 
 **Crafted with precision for the Agentic Coding ecosystem.**  
-Created & Maintained by **[Floydia](https://floydia.site)** • [@floydiamarkv](https://github.com/floydiamarkv) • Distributed under the [MIT License](LICENSE)
+Created & Maintained by **[Floydia](https://floydia.site)** • [@eliuhads](https://github.com/eliuhads) • Distributed under the [MIT License](LICENSE)
 
 </div>

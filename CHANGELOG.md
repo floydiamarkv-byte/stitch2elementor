@@ -4,6 +4,247 @@ All notable changes to the `stitch2elementor` skill are documented here.
 
 ---
 
+## [31.0.0] - 2026-12-01 — MODO E-FIEL (CSS COMPUTADO) Y CRÍTICA EXTERNA
+
+> Revisión de Neon sobre v30: el computado por nodo no basta para editar; hay que capturar
+> reglas declaradas y medir por franjas. Se implementó lo viable ahora y se documentó el resto.
+
+### Añadido
+- **`pipeline/probe_computed.py`**: captura el CSS computado del render en N viewports
+  (display, flex/grid, gap, padding, tipografía, color, fondo, posición) agrupado por firma de
+  clases, por clase y por etiqueta; guarda deltas responsive. 214 firmas / 317 clases en la home real.
+- **`extract_ir.py --computed`**: el IR obedece al render (grid real, gap, padding, tipografía,
+  color, `layout_mobile`) en lugar de heurísticas.
+- **Compilador**: emite `flex_gap`/`grid_gap`, `padding`, `typography_*` (tamaño, peso, line-height,
+  letter-spacing, color) y overrides móviles.
+- **`verify_parity.py`**: diff por franjas de 600 px (`--band-max`, default 1.0 %), espera
+  `document.fonts.ready` y reporta la peor franja. Umbral de copia exacta: 0.1 % global + bandas.
+- SKILL §8.5/§19: riesgos de Element Caching, dependencias del Kit, dynamic tags, colisiones de ID
+  y límites del computado.
+
+### Verificado
+- Home real: `probe` → `extract --computed` → `compile` → `lint` = PASS (137 IDs, 0 errores).
+- Paridad del clon: 0.000 % (1440) y 0.002 % (390), bandas sin desviación.
+- `tests/selftest.py` 24/24; `tests/contract_test.py` 64 rutas · 29 comandos · 0 incumplimientos.
+
+---
+
+## [30.0.0] - 2026-12-01 — TRADUCCIÓN EXACTA (Modo C) Y PARIDAD MEDIDA
+
+> Una página reconstruida desde HTML nunca fue idéntica: 5145 px vs 4723 px y solapes de fondo.
+> La traducción exacta copia el documento Elementor y deja que Elementor regenere su CSS.
+
+### Añadido
+- **Modo C (§8.5)**: `pipeline/clone_elementor_doc.py` copia `_elementor_data`,
+  `_elementor_page_settings`, `_wp_page_template`, `_elementor_edit_mode`,
+  `_elementor_template_type`, `_elementor_version` y `_elementor_page_assets` de un documento
+  origen a una página de prueba nueva y noindex; `files_manager->clear_cache()` regenera el CSS.
+  Modo `--php-out` para revisar antes de ejecutar y `--execute` para desplegar por RPC.
+- **`pipeline/verify_parity.py`**: mide estructura (contenedores/widgets/imágenes/enlaces),
+  altura y diff de píxeles fullPage en varios viewports. Captura en estado estable y con
+  contexto limpio por URL (reutilizar la pestaña producía un 4 % de diff falso).
+- Puerta **C4** en la chuleta y en el checklist §13 (diff ≤0.5 %, Δaltura ≤ tolerancia,
+  contadores en 0).
+- §19 Lecciones de campo (L1–L9) y regla anti-grid: grid solo si el CSS computado dice `display:grid`.
+
+### Verificado
+- Clon de la home real: 0.000 % (1440) y 0.002 % (390), altura 4723 px idéntica,
+  contadores idénticos → PASS.
+- `tests/selftest.py` 24/24 PASS; `tests/contract_test.py` 62 rutas · 26 comandos · 0 incumplimientos.
+
+### Notas
+- `Uploads_Manager::get_file_path()` no existe en Elementor 4.4.2; se comprueba el CSS con `wp_upload_dir()`.
+- Los fondos motion siguen fuera del alcance del Modo E: viven en `.elementor-motion-effects-layer`.
+
+---
+
+## [29.3.0] - 2026-11-22 — STAGE REAL EN PRODUCCIÓN (kuamikiachi.org) Y E20
+
+> Primer despliegue del pipeline contra un WordPress vivo de cliente (WP 7.1.5, **Elementor 4.4.1**,
+> Bluehost/Endurance, Novamira instalado). Lo que sigue salió de ejecutar, no de leer.
+
+### Corregido
+- **Imágenes con `src` relativo (P0 silencioso)**: el HTML de Stitch trae `assets/hero.webp` y el
+  payload lo propagaba; en WordPress eso resuelve a `https://assets/…` y la imagen queda rota
+  (detectado por E5 con 4 `brokenImages`). Nueva puerta **E20** y flag `--asset-base` que normaliza
+  los `src` relativos al compilar.
+- **CSS maestro nunca enlazado**: el linter validaba un `master.css` que el deploy no subía, así que
+  la página renderizaba sin estilos. El flujo ahora exige subir la hoja a `uploads/` y enlazarla con
+  `?ver=<mtime>` (el stage lo hizo con un mu-plugin scopeado al post).
+
+### Aprendizajes de campo (documentados, no todos accionables por código)
+- **Elementor 4.4.1 ≠ 4.2.2**: el schema del probe tenía 94 días; R25 lo bloqueó y se usó el bypass
+  con WARNING audible. El desfase de versión es real y hay que re-probear en cada sitio.
+- **`Endurance_Page_Cache::purge_all()` ya no existe**: es método no estático; la clase expone
+  `purge_cdn`, `schedule_purge_all`, `scheduled_purge_all`. La llamada estática del skill falla con
+  "Non-static method cannot be called statically".
+- **Playwright remoto exige versión exacta**: servidor 1.64 vs cliente 1.59 ⇒ 428 "version mismatch".
+  El QA debe correr con un cliente de la misma minor.
+- **`X-Robots-Tag` sí, `wp_robots` no**: el meta lo reescribe un filtro posterior (aun con prioridad
+  9999); la cabecera por `template_redirect` es la que manda para noindex.
+- **Limitación conocida (no resuelta)**: el compilador apila los hijos de una sección; un
+  `<div class="grid-bento">` con 3 tarjetas sale en una columna, no en rejilla.
+
+---
+
+## [29.2.0] - 2026-11-22 — SEGUNDA RONDA DE CRÍTICA (NEON) Y CICLO DE VIDA REAL
+
+> La ronda 2 del diálogo externo refutó tres de mis arreglos con escenarios de ciclo de vida.
+> Dos eran correctos y están implementados; uno era falso positivo y está razonado.
+
+### Corregido (ciclo de vida)
+- **`_ws_keep_row` no sobrevive al editor**: Elementor purga las claves `_ws_*` cuando un humano
+  re-guarda la página, así que E11 habría fallado en un header sano tras la primera edición.
+  Ahora el compilador añade además la clase `s2e-keep-row` y E11 acepta `row` con clave **o** clase.
+- **Rollback sin guard de doble escape**: el PHP emitido ahora hace `json_decode` **antes** de
+  `update_post_meta` y re-verifica **después**; si el respaldo ya venía escapado, aborta en vez de
+  corromper el postmeta.
+
+### Agregado
+- **E18 (clases huérfanas, solo con `--css`)**: evalúa únicamente el espacio propio (`s2e-*`, `ws-*`
+  y utilidades Tailwind) contra los selectores del CSS maestro. Criterio aportado por la crítica:
+  no se evalúan clases de tema ni de plugins, así que no hay falsos positivos.
+- **E19 (`!important` sobre propiedades editables)**: falla si una regla **base** fija `color` o
+  `font-size` con `!important` (dentro de `@media` se permite: es ajuste de layout móvil).
+- **Tests T18–T21** (22 checks): clase huérfana, `!important` base vs dentro de `@media`, y
+  supervivencia de E11 al re-guardado.
+
+### Rechazado (con razón)
+- **«Prohibir ambas claves en todo nodo»**: los widgets **deben** llevar `_css_classes`; prohibirla en
+  todos los nodos rechazaría cada widget correctamente estilizado. E17 es por tipo de nodo a propósito.
+
+---
+
+## [29.1.0] - 2026-11-22 — CORRECCIONES DE LA CRÍTICA EXTERNA (GEMINI NEON)
+
+> Ronda 1 del diálogo externo (Neon) devolvió 4 huecos y una trampa de instrucción.
+> Todo lo aceptado está implementado y probado; lo rechazado está razonado.
+
+### Corregido
+- **E11 apilaba todo en móvil (trampa real)**: forzar `flex_direction_mobile: column` en *todo* contenedor
+  con hijos destruye el header (logo + hamburguesa), los pares de CTA y las filas de iconos. Ahora el IR
+  puede declarar `keep_row_mobile: true`; el compilador emite `row` + marcador `_ws_keep_row`, y E11 solo
+  acepta `row` cuando ese marcador existe.
+- **E17 asimétrica**: además de rechazar `_css_classes` en contenedores, ahora rechaza `css_classes` en
+  widgets (simétrico: cada tipo de nodo tiene su clave y el error inverso también se ignora en silencio).
+- **Orden de purga documentado con CDN**: `wp elementor flush-css` → `wp cache flush` → page cache del
+  hosting → **CDN** → verificación HTTP. Purgar el edge antes de regenerar CSS deja HTML cacheado apuntando
+  a hojas viejas.
+- **Alcance de `!important` (R15)**: solo overrides de layout móvil; prohibido fijar con `!important`
+  propiedades que el editor humano tocará en Elementor.
+
+### Agregado
+- **`pipeline/rollback.py`**: valida el respaldo (estructura + SHA-256) y emite el plan de rollback
+  determinista (respaldo del estado actual → `wp_slash` → purga en orden → verificación por marcador).
+  No ejecuta red: el agente lo aplica vía Novamira con confirmación humana (§10.2).
+- **Tests T15/T16/T17** (18 checks en total): E17 por tipo de nodo, E11 con y sin `keep_row_mobile`,
+  y el plan de rollback.
+
+### Rechazado (con razón)
+- **E18 «clases huérfanas» contra el CSS maestro**: se evaluó y se descartó convertirlo en puerta. El
+  payload mezcla clases del CSS maestro con clases del tema y de plugins; una comprobación así produce
+  falsos positivos en cada página y convertiría un PASS en un exit 2 sistemático. Queda como riesgo
+  declarado, no como gate ruidosa.
+
+---
+
+## [29.0.0] - 2026-11-22 — PARIDAD CON ELEMENTOR 4.2.2 Y CERTIFICACIÓN ÚNICA
+
+> Origen: cuadernos NotebookLM de producción (`[WEB] NOVAMIRA` y `[WEB] STITCH2ELEMENTOR`,
+> WordPress 7.0.4 / PHP 8.3.33 / Elementor 4.2.2 / Bluehost) cruzados con el código, más un
+> diálogo externo de 4 rondas con Gemini Neon.
+
+### Corregido (bloqueante para el render)
+- **Las clases del HTML se perdían (P0)**: `extract_ir.py` capturaba `classes` por sección
+  (`hero`, `features`, `site-header`) pero el compilador no emitía ninguna, así que el CSS maestro
+  (R13), la especificidad móvil (R15) y el reset de Canvas (R16) apuntaban a clases inexistentes.
+  Ahora el compilador las propaga con **la clave correcta por tipo de nodo** (Lección 26bis):
+  `css_classes` en contenedores y `_css_classes` en widgets. Al revés se ignora en silencio.
+- **`_elementor_page_settings` y `wp_slash()`** documentados como obligatorios en el flujo de deploy.
+- **`elementor_schema_probe.py` portable**: sin URL de cliente ni credenciales embebidas; exige
+  `S2E_NOVAMIRA_API_URL` y `S2E_NOVAMIRA_APP_PASS` (exit 3 si faltan).
+
+### Agregado
+- **Puerta E17**: rechaza `_css_classes` en un contenedor (error silencioso de Elementor 4.2.2).
+- **Tests T13/T14**: verifican la propagación por tipo y que E17 bloquee el caso inverso (15 checks).
+- **Preflight E0**: auditoría de `mu-plugins` legacy (renombrar a `.php.disabled`, nunca borrar) y
+  limpieza de papelera para evitar slugs `-2`.
+- **`.htaccess` obligatorio** en `s2e_payloads` (`Deny from all` + `php_flag engine off`).
+- **Regla del Único Certificador** en E5: PNG + SHA-256 + JSON con `pass:true` en
+  `horizontalOverflow`, `imagesLoaded`, `hamburgerMobile` y `contrastFallback`.
+- **Endpoint canónico** Playwright: `ws://192.168.1.238:3000/playwright` (CT114).
+
+### Nota de diseño
+- El compilador **no emite `flex_gap`**: en Elementor 4.2.2 no produce variables CSS confiables.
+  El gap se fija por regla CSS sobre la clase del contenedor.
+
+---
+
+## [28.0.0] - 2026-11-15 — PRODUCCIÓN VERIFICADA (CONTRATO DOC↔DISCO)
+
+> Versión producida por auditoría de producción con crítica externa multi-modelo
+> (5 canales API + diálogo web de 4 rondas) y verificación mecánica local.
+> El criterio de esta release: **nada se declara hecho sin un exit code que lo pruebe.**
+
+### Corregido (bloqueantes)
+- **Rutas fantasma (P0)**: `SKILL.md` y los docs ordenaban `scripts/extract_ir.py`,
+  `compile_ir_to_elementor.py`, `lint_elementor_json.py`, `asset_matrix.py`,
+  `purge_and_verify.py`, `build_static.py` y `qa_assertions.js`, pero los archivos viven en
+  `pipeline/`. Un agente que seguía la doc chocaba con "file not found" en la primera etapa.
+  Alineadas 20+ referencias en prosa y en las tablas de comandos.
+- **Cadena E1→E2 muerta (P0)**: E1 nunca emitía `elementor_target`, E2 lo exigía y abortaba con
+  `exit 2`; no existía flag para proveerlo. Ahora E1 lo emite con precedencia
+  `--elementor-target` > `elementor_schema.json#elementor_version` > sin resolver (warning,
+  y E2 aborta: la versión del destino nunca se inventa).
+- **`NameError: name 're' is not defined` (P0)**: el compilador v27 usaba `re.match` sin importar
+  `re`; cualquier IR con un enlace/CTA tumbaba E2 con traceback. Detectado al ejecutar la etapa.
+- **R17 declarada pero no implementada (P0)**: el compilador no escribía `container_type: "flex"`
+  y el linter no lo verificaba, así que la regla "Flexbox Containers obligatorio" solo existía en
+  prosa. Ahora el compilador lo emite y la nueva puerta **E16** rechaza contenedores sin él.
+- **Bypass silencioso de R25 (P1)**: `--allow-stale-schema` saltaba la frescura del schema sin
+  dejar rastro. Ahora emite `WARNING … R25 OMITIDO` por stderr (escape audible y auditable).
+
+### Agregado
+- **`tests/selftest.py`** — autotest funcional sobre `fixtures/stitch_landing.html`: 10 checks
+  (exit codes reales, secciones semánticas, contenedores flex, linter PASS, IDs con patrón y
+  únicos, determinismo byte a byte por uuid5, guardián de versión, aviso R25, E16 y E15).
+- **`tests/contract_test.py`** — contrato documentación↔disco↔CLI: valida cada ruta entre backticks
+  y cada comando `python3 <script> … --flag` contra el `--help` real del script. Convierte la
+  deriva documental en `exit 1`.
+- **`fixtures/stitch_landing.html`** — HTML Stitch sintético (sin datos de cliente) que cubre header,
+  hero, grid de features, CTA y footer.
+- **`docs/README.md`** reescrito como índice real del paquete.
+
+- **`pipeline/ir.schema.json`** + `validate_ir()` — contrato formal del IR, verificado en
+  código antes de compilar (un child sin `type` aborta con exit 2 en vez de producir un payload raro).
+- **Test UTF-8 multibyte (T12)** — tildes, ñ, CJK y emoji atraviesan E1→E2 sin corrupción.
+- **Comprobación C4 del contrato** — el prefijo `scripts` no puede sobrevivir en ningún `.md`/`.py`;
+  detecta rutas por concatenación (`os.path.join("…","scripts","x.json")`) que C1/C2 no ven.
+- **Cobertura declarada** — SKILL.md §18 explicita qué NO cubre el autotest (transacción real contra
+  WordPress), para que nadie confunda verde local con despliegue certificado.
+
+### Corregido además
+- **`elementor_schema_probe.py` portable**: `SCHEMA_TARGETS` traía rutas de cliente hardcodeadas
+  (incluido un segmento `scripts`). Ahora apunta al schema del propio paquete y acepta copias
+  extra vía `S2E_SCHEMA_TARGETS`; el binario MCP se puede sobreescribir con `S2E_MCP_WORDPRESS_BIN`.
+- **WARNING de R25 por stdout y stderr**: un agente que solo captura stdout ya no se pierde el bypass.
+
+### Removido
+- `schemas/elementor_data.schema.json` — segundo esquema, contradictorio con el del probe
+  ("array plano" vs árbol anidado). SSOT única: `pipeline/elementor_schema.json`.
+- `docs/AUDIT_stitch2elementor_CLAUDE_PROMPT.md`, `references/PROMPT_WEB_MAESTRO_v2.md`,
+  `references/PROMPT_SEGMENT.md`, `references/Stitch_Elementor_Guide_GENERAL_V1.md` y `patches/`:
+  documentación de la era v2–v20 que apuntaba a archivos inexistentes (41 rutas rotas en total).
+- Los payloads `elementor_jsons/` con datos de cliente que fallaban el propio linter (49 errores
+  E4/E11): un "ejemplo" que no pasa la puerta enseña la forma equivocada.
+
+### Nota de compatibilidad
+- E16 es más estricto que v27: un payload legacy con `elType: "container"` y sin
+  `container_type` ahora falla el linter. Es intencional (R17) y solo afecta a payloads
+  recompilables; recompilar con `pipeline/compile_ir_to_elementor.py` los corrige.
+
+---
+
 ## [27.0.0] - 2026-08-20 — INTERACTIVE MENU, DETERMINISTIC DEPLOY MARKER & STATIC BUILD S1
 
 ### Agregado
@@ -231,8 +472,8 @@ All notable changes to the `stitch2elementor` skill are documented here.
 - **Protocolo "AHORA SI"**: Flujo de éxito confirmado: Inyectar → Capturar nuevo ID de Homepage → Realinear Homepage con `flush_cache.php`.
 - **Modo Config-Only**: Usar `maintenance_only.js` cuando solo se necesita cambiar Homepage sin re-inyectar contenido (protege IDs actuales).
 
-### 🟢 Estado de Migración y Validación
-- **Homepage Final**: ID registrado y validado.
+### 🟢 Estado de Migración Evergreen Venezuela
+- **Homepage Final**: ID **1054** — seteada exitosamente.
 - **Fidelidad**: Caché regenerada y biblioteca Elementor sincronizada.
 - **Pipeline**: Automatizado y documentado en versión de máxima estabilidad.
 

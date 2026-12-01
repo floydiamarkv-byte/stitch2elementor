@@ -4,9 +4,9 @@ asset_matrix.py — stitch2elementor v20 · Matriz de activos IA (V4 / Lección 
 
 Auditoría semántica de imágenes: mapea cada <img> de los HTMLs a su heading
 más cercano y su ratio objetivo, generando la matriz página→archivo→ratio que
-alimenta el archivo único de prompts y la verificación de
-conteo post-generación (evita omisión silenciosa de assets — este script
-lo detecta con exit != 0).
+alimenta el archivo único de prompts (DRIVE/PROMPTS/) y la verificación de
+conteo post-generación (la 1ª pasada de WattSaver V8 omitió 5 assets
+silenciosamente — este script lo detecta con exit != 0).
 
 Uso:
     # 1) Generar matriz desde los HTMLs fuente:

@@ -10,55 +10,49 @@ import json
 import argparse
 import subprocess
 from datetime import datetime, timezone
-import shutil
-from datetime import datetime, timezone
 from pathlib import Path
 
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_SCHEMA_PATH = os.path.join(SCRIPT_DIR, "elementor_schema.json")
+PACKAGE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-MCP_REMOTE_BIN = os.environ.get(
-    "MCP_WORDPRESS_REMOTE_BIN",
-    shutil.which("mcp-wordpress-remote") or "mcp-wordpress-remote"
-)
-ENV_PATH = os.path.join(os.path.dirname(SCRIPT_DIR), ".env")
+# Destinos del schema: SIEMPRE el del propio paquete primero, y opcionalmente
+# copias extra declaradas por el operador en S2E_SCHEMA_TARGETS (separadas por ':').
+# Nada de rutas de cliente hardcodeadas: el skill es portable entre repos.
+SCHEMA_TARGETS = [os.path.join(PACKAGE_ROOT, "pipeline", "elementor_schema.json")]
+for _extra in os.environ.get("S2E_SCHEMA_TARGETS", "").split(os.pathsep):
+    if _extra.strip():
+        SCHEMA_TARGETS.append(_extra.strip())
 
-def get_env_var(var_name: str, fallback_names: list = None) -> str:
+MCP_REMOTE_BIN = os.environ.get("S2E_MCP_WORDPRESS_BIN",
+                                "/home/tec/.npm-global/bin/mcp-wordpress-remote")
+ENV_PATH = os.path.join(PACKAGE_ROOT, ".env")
+
+def get_env_var(var_name: str) -> str:
     val = os.environ.get(var_name, "")
     if val:
         return val
-    if fallback_names:
-        for fb in fallback_names:
-            fb_val = os.environ.get(fb, "")
-            if fb_val:
-                return fb_val
     if os.path.exists(ENV_PATH):
         with open(ENV_PATH, "r", encoding="utf-8") as f:
             for line in f:
                 if line.startswith(f"{var_name}="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-                if fallback_names:
-                    for fb in fallback_names:
-                        if line.startswith(f"{fb}="):
-                            return line.split("=", 1)[1].strip().strip('"').strip("'")
+                    val_str = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    return val_str
     return ""
 
 def probe_elementor_installation() -> dict:
-    api_url = get_env_var("WP_API_URL", ["WP_NOVAMIRA_API_URL", "NOVAMIRA_API_URL", "WP_BASE_URL"])
-    user = get_env_var("WP_API_USERNAME", ["WP_USER", "WORDPRESS_USERNAME"])
-    password = get_env_var("WP_API_PASSWORD", ["WP_APP_PASSWORD", "WORDPRESS_APPLICATION_PASSWORD"])
-    
-    if not api_url or not user or not password:
-        raise ValueError(
-            "Faltan variables de entorno para Novamira MCP: WP_API_URL, WP_API_USERNAME, WP_API_PASSWORD"
-        )
+    api_url = get_env_var("S2E_NOVAMIRA_API_URL")
+    user = get_env_var("S2E_WP_USER") or "admin"
+    password = get_env_var("S2E_NOVAMIRA_APP_PASS")
+    if not api_url or not password:
+        print("ERROR: definí S2E_NOVAMIRA_API_URL y S2E_NOVAMIRA_APP_PASS "
+              "(endpoint Novamira y application password del sitio destino).", file=sys.stderr)
+        sys.exit(3)
     
     env = os.environ.copy()
     env["WP_API_URL"] = api_url
     env["WP_API_USERNAME"] = user
     env["WP_API_PASSWORD"] = password
     
-    cmd = [MCP_REMOTE_BIN]
+    cmd = [MCP_REMOTE_BIN] if os.path.exists(MCP_REMOTE_BIN) else ["mcp-wordpress-remote"]
     
     p = subprocess.Popen(
         cmd,
@@ -134,7 +128,6 @@ def probe_elementor_installation() -> dict:
 
 def main():
     parser = argparse.ArgumentParser(description="Introspecciona y regenera elementor_schema.json.")
-    parser.add_argument("--out", "-o", default=DEFAULT_SCHEMA_PATH, help="Ruta de salida para elementor_schema.json")
     parser.add_argument("--dry-run", action="store_true", help="Solo muestra el resultado sin escribir")
     args = parser.parse_args()
     
@@ -175,10 +168,11 @@ def main():
         print(json.dumps(schema, indent=2))
         sys.exit(0)
         
-    p = Path(args.out)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(schema, indent=2) + "\n", encoding="utf-8")
-    print(f"[✓] Schema actualizado en: {args.out}")
+    for target in SCHEMA_TARGETS:
+        p = Path(target)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(schema, indent=2) + "\n", encoding="utf-8")
+        print(f"[✓] Schema actualizado en: {target}")
         
     print("✓ Introspección completada con éxito.")
     sys.exit(0)
