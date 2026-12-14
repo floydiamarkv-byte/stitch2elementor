@@ -1,69 +1,35 @@
-⚠️ NUNCA hagas commit de mcp_config.json. Está en .gitignore. Copia mcp_config.example.json y renómbralo.
+# Guía de Configuración de MCP Servers para `stitch2elementor` (v32 — Novamira SSOT)
 
-GUÍA DE CONFIGURACIÓN DE MCP SERVERS PARA STITCH → ELEMENTOR
-============================================================
+> **ADVERTENCIA DE SEGURIDAD**: NUNCA hagas commit de `mcp_config.json` ni escribas credenciales literales en archivos del proyecto. Usa siempre variables de entorno (`${VAR_NAME}`) cargadas desde el gestor de secretos del entorno.
 
-SEGURIDAD — USUARIO DE WORDPRESS
----------------------------------
-IMPORTANTE: No uses tu usuario Admin para el agente.
-Crea un usuario WordPress dedicado con rol "Editor".
-Ve a WP Admin > Usuarios > Añadir nuevo.
-Rol: Editor. Luego genera su Application Password desde su perfil.
-El agente nunca necesita acceso de Admin para inyectar páginas.
+## 1. Autoridad Única WordPress (`novamira-mcp`)
 
-1. INSTALACIÓN GLOBAL (Obligatorio — evita timeouts de compilación in-time)
+- **`novamira-mcp` (`@automattic/mcp-wordpress-remote` → `/wp-json/mcp/novamira`)** es la **única vía autorizada (SSOT)** para administrar WordPress y Elementor.
+- Los servidores legacy están **TERMINANTEMENTE PROHIBIDOS** (INV-1 / Lección 35): no instales ni actives adaptadores Elementor de terceros; corrompen esquemas v4 y disparan bloqueos ModSecurity HTTP 406.
 
-  npm install -g wp-elementor-mcp
-  npm install -g elementor-mcp
+### Abilities Nativas Utilizadas por el Pipeline
+| Ability | Rol en `stitch2elementor` |
+|---|---|
+| `mcp-adapter-discover-abilities` | Descubrimiento dinámico en `E0` y `pipeline/elementor_schema_probe.py` |
+| `novamira/execute-php` | Sonda de schema/Kit (`R25`), clon exacto Modo C y purga `Endurance_Page_Cache` (`R14`) |
+| `novamira/run-wp-cli` | Respaldo `E4.0`, inyección OOB `s2e_deploy()`, `wp elementor flush-css` y `wp cache flush` |
+| `novamira/read-file` / `novamira/write-file` | Verificación `.htaccess` en `s2e_payloads/` y escritura de CSS maestro (`R13`) |
+| `novamira/create-upload-link` | Subida HTTP PUT directa de payloads grandes y activos WebP (`R8`/`R23`) sin WAF 406 |
+| `check-design` / `get-active-design` | Compuerta opcional `E3.5` (Novamira Pro) para validar tokens contra el diseño activo |
 
-2. CREDENCIALES REQUERIDAS
+## 2. Instalación del Adaptador Remoto
 
-  WordPress:
-  - Crea una "Application Password" en: WP Admin → Perfil → Application Passwords
-  - Formato exacto requerido: "xxxx xxxx xxxx xxxx xxxx xxxx" (con espacios)
+```bash
+npm install -g @automattic/mcp-wordpress-remote
+```
 
-  Google Stitch:
-  - Obtén una API Key en: Google Cloud Console → Credentials → API Key
+## 3. Variables de Entorno Requeridas
 
-3. REGLA: DESACTIVA MCPs INNECESARIOS
+- `S2E_NOVAMIRA_API_URL`: `https://tu-dominio.com/wp-json/mcp/novamira`
+- `S2E_WP_USER`: usuario dedicado con Application Password habilitada
+- `S2E_NOVAMIRA_APP_PASS`: Application Password de WordPress (`${S2E_NOVAMIRA_APP_PASS}`)
+- `S2E_PLAYWRIGHT_WS`: runner Playwright canónico en Proxmox CT114 (`ws://192.168.1.238:3000/playwright`)
 
-  Antes de iniciar, en tu mcp_config.json, establece "disabled": true en todos los
-  servidores MCP no requeridos (Puppeteer, Figma, Playwright, etc.).
-  Dejar MCPs activos no utilizados dispersa el contexto del LLM y genera tool calls erróneas.
+## 4. Plantilla `mcp_config.json`
 
-4. BLOQUE PARA mcp_config.json
-
-  ADVERTENCIA: Edita este archivo MANUALMENTE desde fuera del agente.
-  Nunca lo modifiques con shell tools desde dentro del IDE o causarás un crash del event loop.
-
-  "StitchMCP": {
-    "command": "npx",
-    "args": ["-y", "mcp-remote", "https://stitch.googleapis.com/mcp"],
-    "env": {
-      "STITCH_API_KEY": "TU_GOOGLE_CLOUD_API_KEY_AQUI"
-    },
-    "disabled": false
-  },
-
-  "wp-elementor-mcp": {
-    "command": "wp-elementor-mcp",
-    "args": [],
-    "env": {
-      "WORDPRESS_BASE_URL": "https://tu-dominio.com",
-      "WORDPRESS_USERNAME": "usuario-editor-dedicado",
-      "WORDPRESS_APPLICATION_PASSWORD": "xxxx xxxx xxxx xxxx xxxx xxxx",
-      "WP_MCP_MODE": "advanced"
-    },
-    "disabled": false
-  },
-
-  "elementor-mcp": {
-    "command": "elementor-mcp",
-    "args": [],
-    "env": {
-      "WP_URL": "https://tu-dominio.com",
-      "WP_APP_USER": "usuario-editor-dedicado",
-      "WP_APP_PASSWORD": "xxxx xxxx xxxx xxxx xxxx xxxx"
-    },
-    "disabled": false
-  }
+Consulta `mcp_config.example.json` en la raíz del skill. Mantén deshabilitados los MCPs ajenos a la sesión activa para reducir ruido de herramientas.

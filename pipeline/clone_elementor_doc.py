@@ -51,8 +51,13 @@ if (class_exists('\Elementor\Plugin') && \Elementor\Plugin::$instance->documents
     $saved = true;
 }} else {{
     update_post_meta($dst, '_elementor_data', wp_slash(wp_json_encode($data)));
-    update_post_meta($dst, '_elementor_page_settings', wp_slash(wp_json_encode($ps)));
+    // L7/L24 (#vetado): _elementor_page_settings DEBE ser array PHP, nunca string JSON
+    update_post_meta($dst, '_elementor_page_settings', $ps);
 }}
+
+// Limpiar CSS compilado y Element Caching v4.4 en el destino antes de regenerar
+delete_post_meta($dst, '_elementor_css');
+delete_post_meta($dst, '_elementor_element_cache');
 
 foreach (['_wp_page_template', '_elementor_edit_mode', '_elementor_template_type',
           '_elementor_version', '_elementor_page_assets'] as $k) {{
@@ -83,7 +88,11 @@ def build_php(src: int, dst: int, noindex: bool) -> str:
     return PHP_TEMPLATE.format(src=src, dst=dst, robots=robots)
 
 
+CLIENT_ALIASES = {"kuami": "kuamikiachi"}
+
+
 def run_rpc(rpc: str, client: str, php: str, call_id: str) -> dict:
+    client = CLIENT_ALIASES.get(client.strip().lower(), client.strip())
     review = {
         "attention": 7,
         "summary": "Clonar un documento Elementor real en la página de PRUEBA indicada",

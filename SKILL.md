@@ -24,6 +24,18 @@ description: >
   v29.2: marcador de fila durable (`s2e-keep-row`, sobrevive al re-guardado porque Elementor purga
   las claves `_ws_*`), guard anti doble-escape en el rollback (`json_decode` antes y después de
   escribir) y puertas E18/E19 que cruzan el CSS maestro contra el payload.
+  v32 (2026-12-14, fidelidad de diseñador CDP + Novamira nativo + Elementor 4.4.3):
+  `probe_computed.py` captura contexto por ancestro (`by_scoped`), reglas declaradas por CDP
+  (`CSS.getMatchedStylesForNode`: `clamp()`, `var(--*)`, `:hover`, `:focus`, `::before`/`::after`),
+  aísla `.elementor-motion-effects-layer` y soporta runner remoto CT114 (`--ws` / `S2E_PLAYWRIGHT_WS`);
+  `extract_ir.py` preserva HTML inline rico (`<strong>`, `<span>`, `<p><a>`), paddings con lados `0px`,
+  breakpoints dinámicos (`375px`/`390px`) y estilos de caja/botones/columnas proporcionales;
+  `compile_ir_to_elementor.py` enlaza tokens globales (`--brandbook` → `__globals__`), hover nativo
+  en botones y `_element_width: "custom"`; `elementor_schema_probe.py --client` descubre abilities
+  Novamira (`create-upload-link`, `check-design`, `get-active-design`) y tokens del Kit activo sin
+  parsear `.env` a mano; `clone_elementor_doc.py` corrige L7 (`_elementor_page_settings` array PHP);
+  `rollback.py` usa reflexión segura sobre `Endurance_Page_Cache`; `qa_assertions.js` emite SHA-256
+  y las 7 aserciones `#vetado` del Único Certificador.
   v31: **Modo E-Fiel** — `pipeline/probe_computed.py` captura el CSS computado del render
   (display/flex/grid, gap, padding, tipografía, color, fondo y deltas por viewport) y
   `extract_ir.py --computed` traduce esos valores reales en vez de adivinarlos; el compilador emite
@@ -41,7 +53,7 @@ description: >
   ejecutable (tests/selftest.py + tests/contract_test.py) que impide que la doc vuelva a divergir.
 ---
 
-# Skill: stitch2elementor (v30.0.0 — Traducción exacta: Modo C y paridad medida)
+# Skill: stitch2elementor (v32.0.0 — Fidelidad de Diseñador CDP, Modo C y Novamira MCP Nativo)
 
 ## 1. Propósito
 
@@ -81,7 +93,7 @@ Principio rector (inmutable): **el LLM propone qué páginas, qué contenido y c
 ### 2.2 El menú (mostrar tal cual)
 
 ```
-🧵 stitch2elementor v27 — ¿qué hacemos hoy?
+🧵 stitch2elementor v32 — ¿qué hacemos hoy?
 ─────────────────────────────────────────────
  [1] 🚀 Proyecto nuevo ........ pipeline completo (E0→E5 / S1→S5)
  [2] 📄 Página existente ...... agregar o actualizar páginas del sitio activo
@@ -213,9 +225,8 @@ HTML ─► E1 EXTRACT ─► E2 COMPILE ─► E3 LINT ─► E4.0 BACKUP ─�
 
 1. **E1 EXTRACT**: `python3 pipeline/extract_ir.py <pagina>.html -o ir/<pagina>.json --pretty`. Exit 2 = HTML sin contenido útil → pedir fuente correcta. El IR es editable por el LLM (contenido, textos, CTAs).
    - El IR puede declarar `keep_row_mobile: true` en una sección para que esa fila siga en `row` en móvil (header con logo + hamburguesa, pares de CTA, filas de iconos). El compilador emite `flex_direction_mobile: row`, el marcador `_ws_keep_row` y la clase `s2e-keep-row`; E11 acepta `row` con cualquiera de los dos, porque Elementor **purga las claves `_ws_*` cuando un humano re-guarda la página** y la clase es lo único que sobrevive al ciclo de vida. Sin él, todo apila a `column`.
-1b. **E1c PROBE (Modo E-Fiel, obligatorio cuando la fidelidad es el requisito)**: `python3 pipeline/probe_computed.py [URL_RENDERIZADA] -o ir/computed.json --viewports 1440x900,1024x768,768x1024,390x844`. Captura el estilo computado real (grid/flex, gap, padding, tipografía, color, fondo, deltas por viewport) agrupado por firma de clases, por clase y por etiqueta. Luego E1 se repite con `--computed ir/computed.json`; el extractor obedece al render y deja de inventar layouts.
-   - El computado es una **aproximación**, no una verdad absoluta: resuelve unidades (%, fr, clamp) a píxeles y aplana la herencia del Kit. Para máxima fidelidad con editabilidad, la vía superior es `CSS.getMatchedStylesForNode` por CDP (captura reglas declaradas, `:hover` y pseudo-elementos). Mientras no exista, el computado cubre layout, caja y tipografía.
-2. **E2 COMPILE**: `python3 pipeline/compile_ir_to_elementor.py ir/<pagina>.json -o build/<pagina>.elementor.json --elementor-target [ELEMENTOR_TARGET] --deploy-marker 's2e-v[N]-[SLUG_PAGINA]' [--header header.json] [--footer footer.json] [--boxed-width 1240] [--page-settings]`.
+1b. **E1c PROBE (Modo E-Fiel, obligatorio cuando la fidelidad es el requisito)**: `python3 pipeline/probe_computed.py [URL_RENDERIZADA] -o ir/computed.json --viewports 1440x900,1024x768,768x1024,375x812 [--ws ws://192.168.1.238:3000/playwright]`. Captura el estilo computado agrupado por contexto de ancestro (`by_scoped`), por firma de clases y por clase, **más** las reglas declaradas vía CDP (`CSS.getMatchedStylesForNode`: `clamp()`, `var(--*)`, `:hover`, `:focus`, `::before`/`::after`) y detecta `.elementor-motion-effects-layer`. Luego E1 se repite con `--computed ir/computed.json`; el extractor obedece al render real, conserva HTML inline (`<strong>`, `<span>`, `<p><a>`), paddings con lados `0px` y deltas móviles en `375px`/`390px`.
+2. **E2 COMPILE**: `python3 pipeline/compile_ir_to_elementor.py ir/<pagina>.json -o build/<pagina>.elementor.json --elementor-target [ELEMENTOR_TARGET] --deploy-marker 's2e-v[N]-[SLUG_PAGINA]' [--brandbook brandbook.json] [--header header.json] [--footer footer.json] [--boxed-width 1240] [--page-settings]`.
    - `--elementor-target` es obligatorio (extract_ir no lo emite).
    - `--deploy-marker` inyecta el marcador ALT de versión en el logo/hero de forma determinista (R24). Fallback manual: declarar el `alt` en el IR — el JSON final nunca se toca a mano (R9).
    - Exit 2 = IR inválido, versión mayor incompatible o schema obsoleto/sin `probed_at` → resolver causa; el escape `--allow-stale-schema` sigue la política de §10.5.
@@ -223,6 +234,7 @@ HTML ─► E1 EXTRACT ─► E2 COMPILE ─► E3 LINT ─► E4.0 BACKUP ─�
    - Semáforo: exit 0 = 🟢 PASS · exit 1 o 3 = 🔴 PROHIBIDO desplegar · exit 2 = 🟡 solo warnings → despliegue condicionado a aprobación del usuario con warnings listados.
    - E14 verifica que el marcador de despliegue está presente; E15 marca estructuras legacy `section/column` (warning; `--strict-v4` lo convierte en error); **E16 (v28)** rechaza todo `elType: container` que no declare `container_type: flex` o `grid`; **E17 (v29)** rechaza la clave equivocada por tipo de nodo (`_css_classes` en contenedor, `css_classes` en widget). **E20 (v29.3)** rechaza imágenes con ``src`` relativo: en WordPress resuelven a `https://<host-relativo>/…` y salen rotas (descubierto ejecutando el stage en kuamikiachi.org); se corrige compilando con `--asset-base`. **E18/E19 (v29.2, solo con `--css`)** cruzan el CSS maestro: E18 falla si una clase del espacio propio (`s2e-*`, `ws-*` o utilidad Tailwind) emitida al payload no existe como selector; E19 falla si una regla base fija `color` o `font-size` con `!important` (el CSS maestro pisaría una propiedad editable en el panel).
    - `--allow-opaque-html` solo bajo §10.5.
+3b. **E3.5 DESIGN GATE (Novamira Pro, cuando `novamira_abilities.check_design == true` en `elementor_schema.json`)**: consultar `get-active-design` / `check-design` vía `novamira-mcp` para contrastar paleta, tipografía y jerarquía contra el diseño activo del sitio antes de subir el payload. En cargas pesadas (payloads JSON grandes o activos WebP R8), usar `novamira/create-upload-link` (HTTP PUT directo) para evitar bloqueos HTTP 406 de ModSecurity.
 4. **E4.0 BACKUP (obligatorio)**: vía `novamira/run-wp-cli`, exportar el estado actual: `wp post meta get [ID_PAGINA_ELEMENTOR] _elementor_data --format=json` → guardar en `/uploads/s2e_backups/[SLUG_PAGINA]-[TIMESTAMP].json` (o ruta local segura). Sin respaldo verificado, no hay deploy.
 5. **E4 DEPLOY (requiere confirmación §10.2)**: transporte Out-of-Band (R23): el payload viaja por filesystem (`/tmp/` o `/uploads/s2e_payloads/`); el contexto del LLM solo lleva ruta + SHA256. Verificar el hash antes de aplicar con `s2e_deploy.sh` / mu-plugin `deploy_elementor.php`. **El directorio de payloads DEBE estar protegido** con `.htaccess` (`Deny from all` + `php_flag engine off`): un JSON de Elementor accesible por HTTP es ejecutable/leíble y es un vector real de RCE. CSS maestro desacoplado: subirlo a `/uploads/s2e/styles.css` y **enlazarlo** con `?v=<mtime>` (R13). El linter puede validar la hoja sin que el deploy la encole: validar NO es desplegar. Alternativa por página si no se puede escribir un mu-plugin: `_elementor_page_settings['custom_css']` de Elementor Pro (acepta el costo de CSS inline a cambio de cero PHP). Base64 (R12) solo como fallback documentado.
 6. **E4.5 PURGE + VERIFY (puerta 🚦)**: purga multinivel R14 en orden exacto → `python3 pipeline/purge_and_verify.py [URL_SITIO_DESTINO] --marker 'alt="s2e-v[N]-[SLUG_PAGINA]"' [--css-hash [HASH_CSS]] --report purge_report.json`. Exit 1 → repetir purga (máx. 3 intentos) → si persiste, bloqueo documentado en journal y aviso al usuario.
@@ -254,10 +266,11 @@ src/*.html ─► S1 BUILD ─► S2 ASSETS ─► S3 QA LOCAL ─► S4 DEPLOY 
 
 | Etapa | Comando | Puerta |
 |---|---|---|
+| E0/R25 | `python3 pipeline/elementor_schema_probe.py --client [CLIENTE]` | exit 0/1/2/3 |
 | E1 | `python3 pipeline/extract_ir.py pagina.html -o ir/pagina.json --pretty` | exit 0/1/2 |
-| E1c | `python3 pipeline/probe_computed.py [URL] -o ir/computed.json --viewports 1440x900,1024x768,768x1024,390x844` | exit 0/1/2 |
+| E1c | `python3 pipeline/probe_computed.py [URL] -o ir/computed.json --viewports 1440x900,1024x768,768x1024,375x812` | exit 0/1/2 |
 | E1 | `python3 pipeline/extract_ir.py pagina.html -o ir/pagina.json --pretty --computed ir/computed.json` | exit 0/1/2 |
-| E2 | `python3 pipeline/compile_ir_to_elementor.py ir/pagina.json -o build/pagina.elementor.json --elementor-target 4.2 --deploy-marker 's2e-vN-slug' --page-settings` | exit 0/1/2 |
+| E2 | `python3 pipeline/compile_ir_to_elementor.py ir/pagina.json -o build/pagina.elementor.json --elementor-target 4.4 --deploy-marker 's2e-vN-slug' --page-settings` | exit 0/1/2 |
 | E3 | `python3 pipeline/lint_elementor_json.py build/pagina.elementor.json --css build/styles.css --meta build/pagina.meta.json --expect-marker 's2e-vN-slug' --report lint/pagina.lint.json` | 🚦 0/1/2/3 |
 | E4.0 | `wp post meta get [ID] _elementor_data --format=json` (vía Novamira) → `s2e_backups/` | respaldo verificado |
 | E4.5 | `python3 pipeline/purge_and_verify.py [URL] --marker 'alt="s2e-vN-slug"' --report purge_report.json` | 🚦 0/1 |
@@ -535,7 +548,7 @@ Sin capturas inspeccionadas (R22) no se emite certificación de éxito.
 ### 15.0 Diálogo de arranque (menú)
 
 ```
-Agente: 🧵 stitch2elementor v27 — ¿qué hacemos hoy? [menú §2.2]
+Agente: 🧵 stitch2elementor v32 — ¿qué hacemos hoy? [menú §2.2]
 Usuario: 3
 Agente: Entendido — opción 3: solo auditoría. Ejecutaré E1→E3 y te entrego
         el reporte; NO tocaré el servidor. ¿Qué HTML audito?

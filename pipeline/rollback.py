@@ -72,10 +72,20 @@ def build_plan(post_id, backup_path, payload, marker, css_hash=""):
          "action": "purgar object cache",
          "tool": "novamira/run-wp-cli", "command": "wp cache flush"},
         {"n": 5, "stage": "R14",
-         "action": "purgar page cache del hosting (Endurance/Bluehost)",
+         "action": "purgar Element Caching v4.4 y page cache del hosting (Endurance/Bluehost)",
          "tool": "novamira/execute-php",
-         "php": ("if (class_exists('Endurance_Page_Cache')) { "
-                 "Endurance_Page_Cache::purge_all(); return 'endurance_purged'; } "
+         "php": (f"delete_post_meta({int(post_id)}, '_elementor_css'); "
+                 f"delete_post_meta({int(post_id)}, '_elementor_element_cache'); "
+                 "if (class_exists('Endurance_Page_Cache')) { "
+                 "$cls = 'Endurance_Page_Cache'; "
+                 "foreach (['instance', 'get_instance'] as $f) { "
+                 "if (method_exists($cls, $f)) { $o = call_user_func([$cls, $f]); break; } } "
+                 "if (!isset($o) || !is_object($o)) { $o = new $cls(); } "
+                 "foreach (['purge_cdn', 'purge_all'] as $m) { "
+                 "if (is_object($o) && method_exists($o, $m)) { $o->$m(); return 'endurance_' . $m; } } "
+                 "if (method_exists($cls, 'schedule_purge_all')) { "
+                 "call_user_func([$cls, 'schedule_purge_all']); return 'endurance_scheduled'; } "
+                 "return 'endurance_presente_sin_metodo'; } "
                  "return 'endurance_absent';")},
     ]
     if css_hash:

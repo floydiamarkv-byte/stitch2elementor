@@ -7,12 +7,8 @@ ejecuta el LLM vía Novamira MCP en este orden exacto:
 
   1. novamira/run-wp-cli  → wp elementor flush-css
   2. novamira/run-wp-cli  → wp cache flush
-  3. novamira/execute-php →
-       if (class_exists('Endurance_Page_Cache')) {
-           Endurance_Page_Cache::purge_all();
-           return 'endurance_purged';
-       }
-       return 'endurance_absent';
+  3. novamira/execute-php → reflexión tolerante sobre Endurance_Page_Cache
+       (instance/get_instance → purge_cdn/purge_all/schedule_purge_all; nunca estático en PHP 8.3)
 
 Este script es la MÁQUINA que decide si la purga surtió efecto: hace GET de
 la página publicada y comprueba:
@@ -54,7 +50,7 @@ def evaluate(html, marker, css_hash):
     marker_count = html.count(marker)
     findings = {"marker_count": marker_count}
     if css_hash:
-        m = re.search(r'href=["\'][^"\']*\?v=([0-9a-f]+)["\']', html)
+        m = re.search(r'href=["\'][^"\']*\?(?:v|ver)=([0-9a-fA-Z._-]+)["\']', html)
         findings["css_version"] = m.group(1) if m else None
         findings["css_hash_ok"] = findings["css_version"] == css_hash
     return findings

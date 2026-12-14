@@ -1,34 +1,21 @@
 #!/usr/bin/env python3
 """
-compile_ir_to_elementor.py — stitch2elementor v20 · Etapa E2 (COMPILE)
+compile_ir_to_elementor.py — stitch2elementor v32 · Etapa E2 (COMPILE + Modo E-Fiel)
 
 Compila un IR JSON (salida de extract_ir.py) a un payload `_elementor_data`
-válido para Elementor 3.x/4.x (flexbox containers). 100% determinista:
+válido para Elementor 3.x/4.x (Flexbox & Grid Containers). 100% determinista:
 
-  - IDs de 7 chars hex derivados por uuid5 (mismo IR → mismos IDs, sin
-    duplicados posibles por construcción).
+  - IDs de 7 chars hex derivados por uuid5 (mismo IR → mismos IDs, cero colisiones).
   - Reglas responsive inyectadas MECÁNICAMENTE (R10): flex_direction_mobile
-    column + width_mobile 100% en todo contenedor.
+    column + width_mobile 100% (salvo keep_row_mobile → s2e-keep-row).
   - Encuadre R6: content_width boxed 1240px (configurable con --boxed-width).
-  - Merge mecánico de header/footer (--header/--footer): el LLM jamás
-    concatena arrays a mano (anti-V1).
+  - Fidelidad E-Fiel v32: tipografía fluida clamp(), responsive móvil/tablet real,
+    caja completa (background, border, border-radius, padding con lados 0px),
+    alineación flex, columnas proporcionales (_element_width=custom), estilos y
+    estados :hover nativos en botones, pseudo-elementos en custom_css y tokens
+    globales (__globals__) desde Brandbook o Kit activo.
 
-Uso:
-    python3 compile_ir_to_elementor.py ir.json -o page_elementor.json \
-        [--header header.json] [--footer footer.json] \
-        [--boxed-width 1240] [--page-settings page_settings.json] \
-        [--elementor-target 4.2] [--allow-stale-schema]
-
-Salida: archivo JSON = array `_elementor_data` listo para wp_slash().
-Con --page-settings escribe además <out>.page_settings.json como ARRAY PHP
-serializable (NUNCA string JSON — Lección 24).
-
-Blindaje de versión (v25): exige 'elementor_target' en el IR (o
---elementor-target), lo valida contra la versión REAL registrada en
-elementor_schema.json y bloquea si el schema lleva >14 días sin re-probeo
-(regenerar con SCRIPTS/elementor_schema_probe.py vía Novamira MCP).
-
-Stdlib-only. Exit codes: 0 OK · 1 error de entrada · 2 IR inválido
+Stdlib-only. Exit codes: 0 OK · 1 error de entrada · 2 IR inválido / schema obsoleto
 """
 
 import argparse
@@ -42,6 +29,7 @@ from pathlib import Path
 NAMESPACE = uuid.uuid5(uuid.NAMESPACE_DNS, "stitch2elementor.v20")
 
 _id_counter = {"n": 0}
+GLOBAL_TOKENS = {"colors": {}}  # poblado por --brandbook o kit_globals
 
 
 def new_id(seed_path):
@@ -49,6 +37,78 @@ def new_id(seed_path):
     _id_counter["n"] += 1
     digest = uuid.uuid5(NAMESPACE, f"{seed_path}#{_id_counter['n']}").hex
     return digest[:7]
+
+
+def _num(val):
+    """Normaliza floats exactos (18.0 -> 18) para evitar 'Settings validation failed' en Elementor v4."""
+    try:
+        f = float(val)
+        return int(f) if f.is_integer() else round(f, 3)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _nstr(val):
+    return str(_num(val))
+
+
+def _norm_color_key(val: str) -> str:
+    s = str(val or "").strip().lower()
+    if s.startswith("#") and len(s) == 4:
+        return "#" + "".join(ch * 2 for ch in s[1:])
+    m = re.match(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)", s)
+    if m:
+        r, g, b = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        return f"#{r:02x}{g:02x}{b:02x}"
+    return s
+
+
+def load_brandbook_tokens(brandbook_path=None, schema_data=None):
+    """Carga mapa de colores globales (var/--token o #hex -> id global de Elementor Kit)."""
+    colors = {}
+    if schema_data and isinstance(schema_data.get("kit_globals"), dict):
+        for item in schema_data["kit_globals"].get("colors", []):
+            cid = str(item.get("id") or "").strip()
+            cval = _norm_color_key(item.get("color") or "")
+            title = str(item.get("title") or "").strip().lower().replace(" ", "-")
+            if cid and cval:
+                colors[cval] = cid
+            if cid and title:
+                colors[f"--{title}"] = cid
+    if brandbook_path:
+        raw = json.loads(Path(brandbook_path).read_text(encoding="utf-8"))
+        src_colors = raw.get("colors") if isinstance(raw, dict) and "colors" in raw else raw
+        if isinstance(src_colors, dict):
+            for k, v in src_colors.items():
+                if isinstance(v, dict):
+                    gid = str(v.get("global_id") or v.get("id") or k).strip()
+                    hex_v = _norm_color_key(v.get("value") or v.get("hex") or v.get("color") or "")
+                    if hex_v:
+                        colors[hex_v] = gid
+                    colors[f"--{k.lstrip('-').lower()}"] = gid
+                elif isinstance(v, str):
+                    gid = k.lstrip("-").lower()
+                    colors[_norm_color_key(v)] = gid
+                    colors[f"--{gid}"] = gid
+    GLOBAL_TOKENS["colors"] = colors
+
+
+def _bind_color(settings, setting_key, color_val, token_expr=""):
+    """Asigna el color directo y, si coincide con un token global cargado, enlaza __globals__."""
+    if not color_val:
+        return
+    settings[setting_key] = color_val
+    if not GLOBAL_TOKENS["colors"]:
+        return
+    gid = None
+    if token_expr:
+        m = re.search(r"var\(\s*(--[A-Za-z0-9_-]+)", token_expr)
+        if m:
+            gid = GLOBAL_TOKENS["colors"].get(m.group(1).lower())
+    if not gid:
+        gid = GLOBAL_TOKENS["colors"].get(_norm_color_key(color_val))
+    if gid:
+        settings.setdefault("__globals__", {})[setting_key] = f"globals/colors?id={gid}"
 
 
 # ---------------------------------------------------------------------------
@@ -67,22 +127,23 @@ def w_heading(child, path):
         },
         "elements": [],
     }
-    _apply_typography(child, result["settings"])
+    _apply_typography(child, result["settings"], color_key="title_color")
     return result
 
 
 def w_paragraph(child, path):
+    body_html = child.get("html") or child.get("text", "")
     result = {
         "id": new_id(path), "elType": "widget", "widgetType": "text-editor",
-        "settings": {"editor": f"<p>{child.get('text', '')}</p>",
+        "settings": {"editor": f"<p>{body_html}</p>",
                      "align": child.get("align", "left")},
         "elements": [],
     }
-    _apply_typography(child, result["settings"], is_text_editor=True)
+    _apply_typography(child, result["settings"], color_key="text_color")
     return result
 
 
-ASSET_BASE = [""]  # relleno desde --asset-base (normaliza src relativos)
+ASSET_BASE = [""]
 
 
 def _abs_asset(src):
@@ -107,20 +168,24 @@ def _normalize_data_uri(url: str) -> str:
 
 def w_image(child, path):
     img = {"url": _normalize_data_uri(_abs_asset(child.get("src", ""))), "alt": child.get("alt", "")}
-    # OJO: si se emite image.id, Elementor reemplaza el alt por el de la biblioteca
-    # y se pierde el marcador R24. Solo se usa cuando el IR lo pide explícitamente.
     if child.get("attach_id"):
         img["id"] = int(child["attach_id"])
     settings = {
         "image": img,
         "image_size": "full",
     }
-    if child.get("object_fit") in ("cover", "contain"):
-        settings["object-fit"] = child["object_fit"]
-    # R4 mecánico: si el asset es un logo, fijar 36px (L20: ≤40px, QA falla >45px)
     haystack = f"{child.get('src','')} {child.get('alt','')}".lower()
-    if "logo" in haystack:
+    is_logo = "logo" in haystack
+    if child.get("object_fit") in ("cover", "contain") and not is_logo:
+        settings["object-fit"] = child["object_fit"]
+    elif is_logo:
+        settings["object-fit"] = "contain"
         settings["image_height"] = {"unit": "px", "size": 36}
+    if child.get("border_radius"):
+        br = _num(child["border_radius"])
+        settings["image_border_radius"] = {
+            "unit": "px", "top": str(br), "right": str(br), "bottom": str(br), "left": str(br), "isLinked": True
+        }
     return {
         "id": new_id(path), "elType": "widget", "widgetType": "image",
         "settings": settings,
@@ -131,12 +196,47 @@ def w_image(child, path):
 def w_button(child, path):
     href = child.get("href", "")
     is_ext = child.get("is_external", False) or bool(re.match(r"^(https?://|//|wa\.me/)", href, re.IGNORECASE))
+    settings = {
+        "text": child.get("text", "Ver más"),
+        "link": {"url": href, "is_external": is_ext},
+    }
+    if child.get("align"):
+        settings["align"] = child["align"]
+    _apply_typography(child, settings, color_key="button_text_color")
+
+    style = child.get("style") or {}
+    if style.get("background_color"):
+        _bind_color(settings, "background_color", style["background_color"], style.get("background_token", ""))
+    elif style.get("border"):
+        # Botón ghost transparente con borde explícito
+        settings["background_color"] = "rgba(0,0,0,0)"
+    if style.get("border_radius"):
+        br = _nstr(style["border_radius"])
+        settings["border_radius"] = {
+            "unit": "px", "top": br, "right": br, "bottom": br, "left": br, "isLinked": True
+        }
+    if style.get("padding"):
+        settings["text_padding"] = _dims(style["padding"])
+    if isinstance(style.get("border"), dict):
+        b = style["border"]
+        bw = _nstr(b.get("width", 1))
+        settings["border_border"] = b.get("style", "solid")
+        settings["border_width"] = {
+            "unit": "px", "top": bw, "right": bw, "bottom": bw, "left": bw, "isLinked": True
+        }
+        if b.get("color"):
+            _bind_color(settings, "border_color", b["color"])
+    hover = style.get("hover") or {}
+    if hover.get("background_color"):
+        _bind_color(settings, "button_background_hover_color", hover["background_color"])
+    if hover.get("color"):
+        _bind_color(settings, "hover_color", hover["color"])
+    if hover.get("border_color"):
+        _bind_color(settings, "button_hover_border_color", hover["border_color"])
+
     return {
         "id": new_id(path), "elType": "widget", "widgetType": "button",
-        "settings": {
-            "text": child.get("text", "Ver más"),
-            "link": {"url": href, "is_external": is_ext},
-        },
+        "settings": settings,
         "elements": [],
     }
 
@@ -146,19 +246,21 @@ def w_link(child, path):
     href = child.get("href", "")
     is_ext = child.get("is_external", False) or bool(re.match(r"^(https?://|//|wa\.me/)", href, re.IGNORECASE))
     target_attr = ' target="_blank" rel="noopener noreferrer"' if is_ext else ''
-    return {
+    result = {
         "id": new_id(path), "elType": "widget", "widgetType": "text-editor",
         "settings": {"editor": f'<p><a href="{href}"{target_attr}>{text}</a></p>'},
         "elements": [],
     }
+    _apply_typography(child, result["settings"], color_key="text_color")
+    return result
 
 
 def w_list(child, path):
-    # E13/Lección 28: widget nativo editable en vez de HTML opaco
+    tag = "ol" if child.get("ordered") else "ul"
     items = "".join(f"<li>{i}</li>" for i in child.get("items", []))
     return {
         "id": new_id(path), "elType": "widget", "widgetType": "text-editor",
-        "settings": {"editor": f'<ul class="ws-list">{items}</ul>'},
+        "settings": {"editor": f'<{tag} class="ws-list">{items}</{tag}>'},
         "elements": [],
     }
 
@@ -172,11 +274,14 @@ def w_divider(child, path):
 
 
 def w_quote(child, path):
-    return {
+    body_html = child.get("html") or child.get("text", "")
+    result = {
         "id": new_id(path), "elType": "widget", "widgetType": "text-editor",
-        "settings": {"editor": f'<blockquote><p>{child.get("text", "")}</p></blockquote>'},
+        "settings": {"editor": f'<blockquote><p>{body_html}</p></blockquote>'},
         "elements": [],
     }
+    _apply_typography(child, result["settings"], color_key="text_color")
+    return result
 
 
 WIDGET_MAP = {
@@ -192,38 +297,42 @@ WIDGET_MAP = {
 
 
 # ---------------------------------------------------------------------------
-# Contenedores
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Estilo real (Modo E-Fiel): gap, padding, tipografía y responsive medidos por
-# probe_computed.py. Sin estos datos el IR sigue funcionando igual que en v29.
+# Estilo real (Modo E-Fiel v32): gap, padding, caja, tipografía fluida y responsive
 # ---------------------------------------------------------------------------
 
 def _dims(pad):
-    return {"unit": "px", "top": str(pad.get("top", 0)), "right": str(pad.get("right", 0)),
-            "bottom": str(pad.get("bottom", 0)), "left": str(pad.get("left", 0)),
-            "isLinked": False}
+    t, r, b, l = _nstr(pad.get("top", 0)), _nstr(pad.get("right", 0)), _nstr(pad.get("bottom", 0)), _nstr(pad.get("left", 0))
+    linked = (t == r == b == l)
+    return {"unit": "px", "top": t, "right": r, "bottom": b, "left": l, "isLinked": linked}
 
 
 def _apply_gap(settings, obj, is_grid=False):
     gap = obj.get("gap")
     if not gap:
         return
-    payload = {"column": str(gap), "row": str(gap), "isLinked": True,
-               "unit": "px", "size": gap}
+    g_num = _num(gap)
+    g_str = str(g_num)
+    payload = {"column": g_str, "row": g_str, "isLinked": True,
+               "unit": "px", "size": g_num}
     settings["grid_gap" if is_grid else "flex_gap"] = payload
 
 
-def _apply_typography(child, settings, is_text_editor=False):
+def _apply_typography(child, settings, color_key="title_color"):
     style = child.get("style") or {}
+    raw_fs = style.get("font_size_raw")
     size = style.get("font_size")
-    if size:
+    if raw_fs and str(raw_fs).lower().startswith("clamp("):
         settings["typography_typography"] = "custom"
-        settings["typography_font_size"] = {"unit": "px", "size": size}
-        if child.get("font_size_mobile"):
-            settings["typography_font_size_mobile"] = {"unit": "px", "size": child["font_size_mobile"]}
+        settings["typography_font_size"] = {"unit": "custom", "size": str(raw_fs)}
+    elif size:
+        settings["typography_typography"] = "custom"
+        settings["typography_font_size"] = {"unit": "px", "size": _num(size)}
+    if child.get("font_size_tablet"):
+        settings["typography_typography"] = "custom"
+        settings["typography_font_size_tablet"] = {"unit": "px", "size": _num(child["font_size_tablet"])}
+    if child.get("font_size_mobile"):
+        settings["typography_typography"] = "custom"
+        settings["typography_font_size_mobile"] = {"unit": "px", "size": _num(child["font_size_mobile"])}
     weight = style.get("font_weight")
     if weight:
         settings["typography_typography"] = "custom"
@@ -231,58 +340,92 @@ def _apply_typography(child, settings, is_text_editor=False):
     line_height = style.get("line_height")
     if line_height:
         settings["typography_typography"] = "custom"
-        settings["typography_line_height"] = {"unit": "em", "size": line_height}
+        settings["typography_line_height"] = {"unit": "em", "size": _num(line_height)}
     letter = style.get("letter_spacing")
     if letter is not None:
         settings["typography_typography"] = "custom"
-        settings["typography_letter_spacing"] = {"unit": "px", "size": letter}
+        settings["typography_letter_spacing"] = {"unit": "px", "size": _num(letter)}
     color = style.get("color")
     if color:
-        settings["text_color" if is_text_editor else "title_color"] = color
+        _bind_color(settings, color_key, color, style.get("color_token", ""))
+
+
+def _apply_container_box(settings, obj):
+    """Aplica propiedades visuales del contenedor (padding, alineación flex, fondo, borde, radio, pseudo)."""
+    if obj.get("padding"):
+        settings["padding"] = _dims(obj["padding"])
+    if obj.get("padding_mobile"):
+        settings["padding_mobile"] = _dims(obj["padding_mobile"])
+    if obj.get("justify_content") and settings.get("container_type") == "flex":
+        settings["justify_content"] = obj["justify_content"]
+    if obj.get("align_items") and settings.get("container_type") == "flex":
+        settings["align_items"] = obj["align_items"]
+
+    if not obj.get("has_motion_layer"):
+        bg_img = obj.get("background_image")
+        bg_col = obj.get("background_color")
+        if bg_img:
+            settings["background_background"] = "classic"
+            settings["background_image"] = {"url": _abs_asset(bg_img)}
+        if bg_col:
+            settings["background_background"] = "classic"
+            _bind_color(settings, "background_color", bg_col)
+
+    if obj.get("border_radius"):
+        br = _nstr(obj["border_radius"])
+        settings["border_radius"] = {
+            "unit": "px", "top": br, "right": br, "bottom": br, "left": br, "isLinked": True
+        }
+    if isinstance(obj.get("border"), dict):
+        b = obj["border"]
+        bw = _nstr(b.get("width", 1))
+        settings["border_border"] = b.get("style", "solid")
+        settings["border_width"] = {
+            "unit": "px", "top": bw, "right": bw, "bottom": bw, "left": bw, "isLinked": True
+        }
+        if b.get("color"):
+            _bind_color(settings, "border_color", b["color"])
+
+    pseudo = obj.get("pseudo")
+    if isinstance(pseudo, dict) and pseudo:
+        rules = []
+        for ptype in ("before", "after"):
+            pprops = pseudo.get(ptype)
+            if isinstance(pprops, dict) and pprops:
+                body = "; ".join(f"{k}: {v}" for k, v in pprops.items())
+                rules.append(f"selector::{ptype} {{ {body}; }}")
+        if rules:
+            settings["custom_css"] = "\n".join(rules)
 
 
 def container_settings(kind, boxed_width, container_type="", classes=None, keep_row=False):
-    """Settings de contenedor raíz con reglas R6 + R10 + R17 mecánicas.
-
-    container_type: 'flex' por defecto (R17). Si el IR declara un valor explícito
-    ('grid', p. ej.), se respeta: el compilador no pisa decisiones del autor.
-    """
     ct = str(container_type or "").strip().lower()
     if ct not in ("flex", "grid"):
         ct = "flex"
     cls = " ".join([str(x).strip() for x in (classes or []) if str(x).strip()])
     settings = {
-        # R17 — Flexbox Container explícito (elType=container + container_type=flex|grid)
         "container_type": ct,
         "content_width": "boxed",
         "boxed_width": {"unit": "px", "size": boxed_width},
         "flex_direction": "column",
-        # R10 / Lección 21 — responsive inyectado por regla, no por memoria.
-        # Excepción declarada: filas que deben seguir en fila en móvil (header con
-        # logo + hamburguesa, pares de CTAs, filas de iconos) vía keep_row_mobile.
         "flex_direction_mobile": "row" if keep_row else "column",
         "width_mobile": {"unit": "%", "size": 100},
         "_ws_section_kind": kind,
     }
-    # Lección 26bis: en contenedores la clave es css_classes (sin guion bajo);
-    # _css_classes en un contenedor se ignora en silencio.
     if cls:
         settings["css_classes"] = cls
-    # Etiqueta semántica real para L10 (chromePresent): <header>/<footer>, no solo div.
     if kind == "header":
         settings["html_tag"] = "header"
     elif kind == "footer":
         settings["html_tag"] = "footer"
     if keep_row:
-        # Marcador auditable doble: la clave _ws_* la purga Elementor cuando un humano
-        # re-guarda la página; la clase s2e-keep-row sí sobrevive al re-guardado.
         settings["_ws_keep_row"] = True
         settings["css_classes"] = (settings.get("css_classes", "") + " s2e-keep-row").strip()
     return settings
 
 
 def group_settings(group, boxed_width):
-    """Contenedor para un grupo del IR (fila, columna o grid), sin CSS externo."""
+    """Contenedor para un grupo del IR (fila, columna o grid)."""
     layout = str(group.get("layout") or "column").lower()
     role = str(group.get("role") or "").lower()
     classes = " ".join([str(x).strip() for x in (group.get("classes") or []) if str(x).strip()])
@@ -308,6 +451,14 @@ def group_settings(group, boxed_width):
                 classes = (classes + " s2e-keep-row").strip()
         else:
             settings["flex_direction_mobile"] = "column"
+
+    # Gotcha #22: columnas proporcionales dentro de fila flex
+    if group.get("width_pct") and layout != "grid":
+        wpct = _num(group["width_pct"])
+        if 10 <= wpct < 100:
+            settings["width"] = {"unit": "%", "size": wpct}
+            settings["_element_width"] = "custom"
+
     if role == "nav":
         settings["html_tag"] = "nav"
         settings["justify_content"] = "space-between"
@@ -317,15 +468,15 @@ def group_settings(group, boxed_width):
     if classes:
         settings["css_classes"] = classes
     _apply_gap(settings, group, is_grid=layout == "grid")
-    if group.get("padding"):
-        settings["padding"] = _dims(group["padding"])
+    _apply_container_box(settings, group)
     mobile_layout = str(group.get("layout_mobile") or "").lower()
-    if mobile_layout and layout != "grid":
-        settings["flex_direction_mobile"] = "row" if mobile_layout == "row" else "column"
-    bg = group.get("background_image")
-    if bg:
-        settings["background_background"] = "classic"
-        settings["background_image"] = {"url": bg}
+    if mobile_layout and layout != "grid" and not settings.get("_ws_keep_row"):
+        if mobile_layout == "row":
+            settings["flex_direction_mobile"] = "row"
+            settings["_ws_keep_row"] = True
+            settings["css_classes"] = (settings.get("css_classes", "") + " s2e-keep-row").strip()
+        else:
+            settings["flex_direction_mobile"] = "column"
     return settings
 
 
@@ -339,7 +490,6 @@ def compile_children(children, path, boxed_width):
         if not factory:
             continue
         node = factory(child, f"{path}/{child.get('type')}[{j}]")
-        # Los widgets SÍ usan _css_classes (Lección 26bis: el inverso del contenedor).
         cls = " ".join([str(x).strip() for x in (child.get("classes") or []) if str(x).strip()])
         if cls:
             node.setdefault("settings", {})["_css_classes"] = cls
@@ -360,11 +510,12 @@ def compile_group(group, path, boxed_width):
 def compile_section(section, idx, boxed_width):
     path = f"{section.get('kind','section')}[{idx}]"
     children = compile_children(section.get("children", []), path, boxed_width)
+    keep_row = bool(section.get("keep_row_mobile"))
     settings = container_settings(section.get("kind", "section"),
                                   boxed_width,
                                   section.get("container_type", ""),
                                   section.get("classes") or [],
-                                  bool(section.get("keep_row_mobile")))
+                                  keep_row)
     layout = str(section.get("layout") or "").lower()
     if layout == "grid":
         cols = int(section.get("cols") or 3)
@@ -374,21 +525,21 @@ def compile_section(section, idx, boxed_width):
         settings["grid_columns_grid_mobile"] = {"unit": "fr", "size": 1}
     elif layout == "row":
         settings["flex_direction"] = "row"
-        settings["flex_direction_mobile"] = "column"
+        settings["flex_direction_mobile"] = "row" if keep_row else "column"
     _apply_gap(settings, section, is_grid=settings.get("container_type") == "grid")
-    if section.get("padding"):
-        settings["padding"] = _dims(section["padding"])
+    _apply_container_box(settings, section)
     mobile_layout = str(section.get("layout_mobile") or "").lower()
-    if mobile_layout and settings.get("container_type") != "grid":
-        settings["flex_direction_mobile"] = "row" if mobile_layout == "row" else "column"
+    if mobile_layout and settings.get("container_type") != "grid" and not keep_row:
+        if mobile_layout == "row":
+            settings["flex_direction_mobile"] = "row"
+            settings["_ws_keep_row"] = True
+            settings["css_classes"] = (settings.get("css_classes", "") + " s2e-keep-row").strip()
+        else:
+            settings["flex_direction_mobile"] = "column"
     if str(section.get("role") or "").lower() == "nav":
         settings["html_tag"] = "nav"
-        settings["justify_content"] = "space-between"
-        settings["align_items"] = "center"
-    bg = section.get("background_image")
-    if bg:
-        settings["background_background"] = "classic"
-        settings["background_image"] = {"url": bg}
+        settings.setdefault("justify_content", "space-between")
+        settings.setdefault("align_items", "center")
     return {
         "id": new_id(path),
         "elType": "container",
@@ -399,12 +550,6 @@ def compile_section(section, idx, boxed_width):
 
 
 def _rehash_ids(el, label):
-    """Re-asigna IDs de forma recursiva al fusionar elementos externos.
-
-    Garantiza unicidad global por construcción (anti-V1): aunque el
-    header/footer se haya compilado del mismo IR que el body, los IDs
-    resultantes nunca colisionan. Determinista: semilla = label + id original.
-    """
     old = el.get("id", "noid")
     el["id"] = new_id(f"{label}:{old}")
     for child in el.get("elements", []):
@@ -413,7 +558,6 @@ def _rehash_ids(el, label):
 
 
 def load_elements(json_path, label):
-    """Carga un array de elementos Elementor (header/footer) y re-hashea IDs."""
     data = json.loads(Path(json_path).read_text(encoding="utf-8"))
     if isinstance(data, dict) and "elements" in data:
         data = data["elements"]
@@ -430,14 +574,14 @@ def load_elements(json_path, label):
 SCHEMA_MAX_AGE_DAYS = 14
 
 
-def check_elementor_target_version(ir, target_override="", allow_stale=False):
+def check_elementor_target_version(ir, target_override="", allow_stale=False, schema_override=""):
     target = target_override or ir.get("elementor_target")
     if not target:
-        print("ERROR: IR inválido — el documento debe declarar 'elementor_target' (ej: '4.2' o '4.2.2')",
+        print("ERROR: IR inválido — el documento debe declarar 'elementor_target' (ej: '4.4' o '4.4.2')",
               file=sys.stderr)
         sys.exit(2)
 
-    schema_path = Path(__file__).resolve().parent / "elementor_schema.json"
+    schema_path = Path(schema_override) if schema_override else (Path(__file__).resolve().parent / "elementor_schema.json")
     installed_version = "4.2.2"
     s_data = {}
     if schema_path.exists():
@@ -447,12 +591,10 @@ def check_elementor_target_version(ir, target_override="", allow_stale=False):
         except Exception:
             pass
     else:
-        print("ERROR: falta elementor_schema.json — ejecutar primero "
+        print(f"ERROR: falta {schema_path} — ejecutar primero "
               "pipeline/elementor_schema_probe.py (Novamira MCP)", file=sys.stderr)
         sys.exit(2)
 
-    # Frescura del schema: un probe viejo puede ocultar un upgrade de Elementor.
-    # Un escape (--allow-stale-schema) SIEMPRE deja rastro audible: nada de bypass silencioso.
     probed_at = s_data.get("probed_at")
     if probed_at:
         try:
@@ -465,8 +607,8 @@ def check_elementor_target_version(ir, target_override="", allow_stale=False):
                            f"({probed_at}, máx. {SCHEMA_MAX_AGE_DAYS}); R25 OMITIDO por "
                            "--allow-stale-schema. Re-probear con "
                            "pipeline/elementor_schema_probe.py antes de desplegar.")
-                    print(msg)                          # stdout: visible para el agente
-                    print(msg, file=sys.stderr)         # stderr: visible para el operador
+                    print(msg)
+                    print(msg, file=sys.stderr)
                 else:
                     print(f"ERROR: schema obsoleto — último probe hace {age_days} días "
                           f"({probed_at}, máx. {SCHEMA_MAX_AGE_DAYS}). Regenerar con "
@@ -500,17 +642,14 @@ def check_elementor_target_version(ir, target_override="", allow_stale=False):
               f"pero versión instalada es '{installed_version}' (major mismatch: {target_major} != {installed_major})",
               file=sys.stderr)
         sys.exit(2)
+    return s_data
 
 
 IR_KINDS = ("header", "section", "footer")
 
 
 def validate_ir(ir):
-    """Contrato formal del IR (espejo ejecutable de pipeline/ir.schema.json).
-
-    Falla con exit 2 ante IR estructuralmente inválido: mejor detenerse antes de
-    compilar que producir un payload con forma inesperada. Stdlib puro.
-    """
+    """Contrato formal del IR (espejo ejecutable de pipeline/ir.schema.json)."""
     problems = []
     if not isinstance(ir, dict):
         problems.append("el IR debe ser un objeto JSON")
@@ -548,15 +687,23 @@ def validate_ir(ir):
 
 
 def compile_ir(ir, boxed_width=1240, header_path=None, footer_path=None,
-               target_override="", allow_stale=False):
-    check_elementor_target_version(ir, target_override, allow_stale=allow_stale)
+               target_override="", allow_stale=False, schema_override="",
+               brandbook_path=None):
+    _id_counter["n"] = 0
+    s_data = check_elementor_target_version(
+        ir, target_override, allow_stale=allow_stale, schema_override=schema_override
+    )
     validate_ir(ir)
+    if brandbook_path:
+        load_brandbook_tokens(brandbook_path, s_data)
+    else:
+        GLOBAL_TOKENS["colors"] = {}
 
     body = [compile_section(s, i, boxed_width)
             for i, s in enumerate(ir["sections"])]
 
     elements = []
-    if header_path:                       # merge mecánico (anti-V1)
+    if header_path:
         elements += load_elements(header_path, "header")
     elements += body
     if footer_path:
@@ -570,10 +717,10 @@ def default_page_settings():
 
 
 def inject_deploy_marker(elements, marker):
-    """Inyecta el marcador ALT de despliegue en el primer widget image cuyo
-    src/alt sugiera logo o hero (R24). Devuelve True si lo inyectó."""
+    """Inyecta el marcador ALT de despliegue en el primer widget image logo/hero (R24)."""
     if not marker:
         return False
+
     def walk(el):
         if not isinstance(el, dict):
             return False
@@ -586,6 +733,7 @@ def inject_deploy_marker(elements, marker):
                     el["settings"]["image"] = img
                     return True
         return any(walk(c) for c in el.get("elements", []) if isinstance(c, dict))
+
     return any(walk(el) for el in elements if isinstance(el, dict))
 
 
@@ -603,10 +751,13 @@ def main():
     ap.add_argument("--elementor-target", default="",
                     help="Override del 'elementor_target' declarado en el IR")
     ap.add_argument("--deploy-marker", default="",
-                    help="Marcador ALT único de despliegue (ej. s2e-v7-home). Se inyecta "
-                         "en el alt del logo/hero de forma determinista (R24); E4.5 lo verifica por HTTP.")
+                    help="Marcador ALT único de despliegue (ej. s2e-v7-home)")
     ap.add_argument("--asset-base", default="",
                     help="Base URL para normalizar src relativos (ej. https://sitio/wp-content/uploads/s2e/)")
+    ap.add_argument("--brandbook", default="",
+                    help="JSON de tokens de marca para enlazar __globals__ (globals/colors?id=...)")
+    ap.add_argument("--schema", default="",
+                    help="Ruta alternativa a elementor_schema.json (útil en pruebas aisladas)")
     ap.add_argument("--allow-stale-schema", action="store_true",
                     help="Permite compilar con schema de probe >14 días (emergencia)")
     args = ap.parse_args()
@@ -624,9 +775,16 @@ def main():
         print(f"ERROR leyendo IR: {e}", file=sys.stderr)
         sys.exit(1)
 
-    elements = compile_ir(ir, args.boxed_width, args.header, args.footer,
-                          target_override=args.elementor_target,
-                          allow_stale=args.allow_stale_schema)
+    elements = compile_ir(
+        ir,
+        args.boxed_width,
+        args.header,
+        args.footer,
+        target_override=args.elementor_target,
+        allow_stale=args.allow_stale_schema,
+        schema_override=args.schema,
+        brandbook_path=args.brandbook or None,
+    )
 
     if args.deploy_marker:
         if inject_deploy_marker(elements, args.deploy_marker):
@@ -637,6 +795,7 @@ def main():
             sys.exit(2)
 
     out = Path(args.output)
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(elements, ensure_ascii=False) + "\n",
                    encoding="utf-8")
     print(f"OK compile: {len(elements)} contenedores raíz → {out}")

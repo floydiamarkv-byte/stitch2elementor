@@ -135,20 +135,17 @@ def main():
               rc == 2 and "elementor_target" in (err or ""),
               f"exit={rc} {err.strip()[:140]}")
 
-        # T7 — aviso R25 visible (se fuerza un schema obsoleto de forma temporal;
-        # el schema del repo puede estar fresco y entonces el bypass no avisaría)
+        # T7 — aviso R25 visible usando --schema temporal (cero mutación en pipeline/elementor_schema.json)
         sch = PIPE / "elementor_schema.json"
-        orig_sch = sch.read_text(encoding="utf-8")
-        try:
-            sdata = json.loads(orig_sch)
-            sdata["probed_at"] = "2020-01-01T00:00:00+00:00"
-            sch.write_text(json.dumps(sdata), encoding="utf-8")
-            rc, out, err = run([PIPE / "compile_ir_to_elementor.py", ir_a,
-                                "-o", tmp / "c.el.json", "--allow-stale-schema"])
-        finally:
-            sch.write_text(orig_sch, encoding="utf-8")
-        c.add("T7", "Aviso de schema obsoleto emitido (bypass audible)",
-              "schema obsoleto" in (out + err), (out + err).strip()[:140])
+        sdata = json.loads(sch.read_text(encoding="utf-8"))
+        sdata["probed_at"] = "2020-01-01T00:00:00+00:00"
+        stale_sch = tmp / "stale_schema.json"
+        stale_sch.write_text(json.dumps(sdata), encoding="utf-8")
+        rc, out, err = run([PIPE / "compile_ir_to_elementor.py", ir_a,
+                            "-o", tmp / "c.el.json", "--schema", stale_sch,
+                            "--allow-stale-schema"])
+        c.add("T7", "Aviso de schema obsoleto emitido sin mutar repo (--schema)",
+              rc == 0 and "schema obsoleto" in (out + err), (out + err).strip()[:140])
 
         # T8 — R17 positiva: sin container_type el linter debe RECHAZAR
         r17 = json.loads(el_a.read_text(encoding="utf-8"))
@@ -321,6 +318,156 @@ def main():
               rc_rel == 1 and "E20" in out_rel, f"exit={rc_rel}")
         c.add("T23", "--asset-base normaliza y pasa E20", rc_abs in (0, 2) and "E20" not in out_abs,
               f"exit={rc_abs}")
+
+        # T24 — S2E-01: enlaces inline y énfasis dentro de <p> (<p><a>Privacidad</a></p>) sobreviven
+        el_a_txt = el_a.read_text(encoding="utf-8")
+        html_inline = tmp / "inline.html"
+        html_inline.write_text(
+            "<html><head><title>Inline</title></head><body>"
+            "<main><section class='s'><h1>Título <span>Destacado</span></h1>"
+            "<p>Conoce <strong>nuestro sistema</strong> en <a href='/casos'>casos</a>.</p>"
+            "</section></main><footer><p><a href='/privacidad'>Privacidad</a></p></footer></body></html>",
+            encoding="utf-8")
+        run([PIPE / "extract_ir.py", html_inline, "-o", tmp / "inline.ir.json"])
+        run([PIPE / "compile_ir_to_elementor.py", tmp / "inline.ir.json",
+             "-o", tmp / "inline.el.json", "--allow-stale-schema"])
+        inline_blob = (tmp / "inline.el.json").read_text(encoding="utf-8")
+        c.add("T24", "S2E-01: texto inline (<strong>, <span>, <p><a>) preservado íntegro",
+              "/privacidad" in el_a_txt and "Título Destacado" in inline_blob
+              and "<strong>nuestro sistema</strong>" in inline_blob and "/casos" in inline_blob,
+              "falta texto/enlace inline")
+
+        # T25/T26/T27/T29 — Modo E-Fiel v32: padding con 0px, by_scoped sin contaminación,
+        # responsive 375px, clamp(), :hover, __globals__, _element_width y motion-layer guard
+        comp_mock = {
+            "baseline": 1440,
+            "viewports": ["1440x900", "375x812"],
+            "by_scoped": {
+                "header.site-header": {"display": "flex", "flexDirection": "row", "rowGap": "24px",
+                                       "paddingTop": "18px", "paddingRight": "0px",
+                                       "paddingBottom": "18px", "paddingLeft": "0px",
+                                       "justifyContent": "space-between", "alignItems": "center"},
+                "a.brand>img": {"objectFit": "fill"},
+                "article.card>img": {"objectFit": "cover", "borderRadius": "14px"},
+                "section.hero": {"display": "flex", "flexDirection": "row", "columnGap": "32px",
+                                 "paddingTop": "48px", "paddingRight": "0px",
+                                 "paddingBottom": "48px", "paddingLeft": "0px",
+                                 "hasMotionLayer": True,
+                                 "backgroundImage": "url(\"https://example.com/motion-bg.webp\")"},
+                "section.hero>div|hero-copy": {"display": "block", "rect": [0, 0, 584, 220]},
+                "section.hero>div|hero-media": {"display": "block", "rect": [616, 0, 584, 320]},
+                "div.hero-copy>h1": {
+                    "fontSize": "44px", "fontWeight": "700", "lineHeight": "48.4px",
+                    "color": "rgb(247, 250, 255)",
+                    "rawTokens": {"font-size": "clamp(28px, 4vw, 44px)", "color": "var(--paper)"}
+                },
+                "div.hero-actions>a|btn btn-primary": {
+                    "fontSize": "15px", "fontWeight": "600", "color": "rgb(255, 255, 255)",
+                    "backgroundColor": "rgb(18, 161, 80)", "borderRadius": "10px",
+                    "paddingTop": "12px", "paddingRight": "20px", "paddingBottom": "12px", "paddingLeft": "20px",
+                    "rawTokens": {"background-color": "var(--brand)"},
+                    "hover": {"background-color": "#0e7a3d", "color": "#ffffff"}
+                },
+                "section.cta-final": {"display": "block", "textAlign": "center",
+                                      "paddingTop": "56px", "paddingRight": "0px",
+                                      "paddingBottom": "56px", "paddingLeft": "0px",
+                                      "pseudo": {"before": {"content": "\"\"", "opacity": "0.2"}}},
+                "footer.site-footer>p": {"fontSize": "14px", "color": "rgb(143, 161, 184)"}
+            },
+            "by_signature": {},
+            "by_class": {},
+            "by_tag": {"img": {"objectFit": "cover"}, "p": {"fontSize": "16px", "color": "rgb(199, 210, 224)"}},
+            "media": {
+                "375": {
+                    "by_scoped": {
+                        "div.hero-copy>h1": {"fontSize": "28px"},
+                        "section.hero": {"flexDirection": "column"}
+                    }
+                }
+            }
+        }
+        comp_f = tmp / "computed_mock.json"
+        comp_f.write_text(json.dumps(comp_mock), encoding="utf-8")
+        bb_f = tmp / "brandbook.json"
+        bb_f.write_text(json.dumps({"colors": {
+            "brand": {"id": "brand_green", "value": "#12A150"},
+            "paper": {"id": "paper_light", "value": "#F7FAFF"},
+        }}), encoding="utf-8")
+        ir_ef = tmp / "efiel.ir.json"
+        el_ef = tmp / "efiel.el.json"
+        rc_e1, _, err_e1 = run([PIPE / "extract_ir.py", FIXTURE, "-o", ir_ef, "--computed", comp_f])
+        rc_e2, _, err_e2 = run([PIPE / "compile_ir_to_elementor.py", ir_ef, "-o", el_ef,
+                                "--brandbook", bb_f, "--allow-stale-schema"])
+        rc_e3, out_e3, _ = run([PIPE / "lint_elementor_json.py", el_ef, "--strict-v4"])
+        ef_nodes = walk(json.loads(el_ef.read_text(encoding="utf-8")), []) if el_ef.exists() else []
+
+        hero_sec = next((n for n in ef_nodes if "hero" == (n.get("settings") or {}).get("css_classes")), {})
+        hero_pad = (hero_sec.get("settings") or {}).get("padding") or {}
+        c.add("T25", "S2E-02: padding con lados 0px preservado (48/0/48/0, sin floats .0)",
+              hero_pad.get("top") == "48" and hero_pad.get("left") == "0" and rc_e3 == 0,
+              f"pad={hero_pad} lint={rc_e3}")
+
+        logo_w = next((n for n in ef_nodes if n.get("widgetType") == "image"
+                       and (n.get("settings") or {}).get("image_height")), {})
+        card_img = next((n for n in ef_nodes if n.get("widgetType") == "image"
+                         and "Icono" in str(((n.get("settings") or {}).get("image") or {}).get("alt", ""))), {})
+        footer_p = [n for n in ef_nodes if n.get("widgetType") == "text-editor"
+                    and "Latinoamérica" in str((n.get("settings") or {}).get("editor", ""))]
+        fp_size = (((footer_p[0].get("settings") or {}).get("typography_font_size") or {}).get("size")
+                   if footer_p else None)
+        c.add("T26", "S2E-03: by_scoped evita contaminación by_tag en logo y footer",
+              (logo_w.get("settings") or {}).get("object-fit") == "contain"
+              and (card_img.get("settings") or {}).get("object-fit") == "cover"
+              and fp_size == 14,
+              f"logo_fit={(logo_w.get('settings') or {}).get('object-fit')} fp_size={fp_size}")
+
+        h1_w = next((n for n in ef_nodes if n.get("widgetType") == "heading"
+                     and (n.get("settings") or {}).get("header_size") == "h1"), {})
+        h1_s = h1_w.get("settings") or {}
+        c.add("T27", "S2E-04: responsive móvil 375px + clamp() fluido en heading",
+              (h1_s.get("typography_font_size_mobile") or {}).get("size") == 28
+              and (h1_s.get("typography_font_size") or {}).get("unit") == "custom"
+              and "clamp(" in str((h1_s.get("typography_font_size") or {}).get("size")),
+              f"h1_settings={h1_s}")
+
+        # T28 — S2E-05: clone_elementor_doc.py array PHP, rollback Endurance seguro y purge ?ver=
+        _, php_clone, _ = run([PIPE / "clone_elementor_doc.py", "--source-id", "21", "--target-id", "99"])
+        _, rb_plan, _ = run([PIPE / "rollback.py", "--post-id", "123", "--backup", el_a, "--json"])
+        sys.path.insert(0, str(PIPE))
+        import purge_and_verify as pv_mod
+        ev_ver = pv_mod.evaluate('<link rel="stylesheet" href="/styles.css?ver=abc987"><img alt="s2e-v1">',
+                                 'alt="s2e-v1"', "abc987")
+        c.add("T28", "S2E-05: _elementor_page_settings array PHP, Endurance no-estático y CSS ?ver=",
+              "update_post_meta($dst, '_elementor_page_settings', $ps);" in php_clone
+              and "Endurance_Page_Cache::purge_all()" not in rb_plan
+              and ev_ver.get("css_hash_ok") is True,
+              f"ev_ver={ev_ver}")
+
+        # T29 — S2E-07: botones con caja/hover, __globals__, columnas 50% (_element_width) y motion guard
+        hero_copy = next((n for n in ef_nodes if "hero-copy" == (n.get("settings") or {}).get("css_classes")), {})
+        cta_btn = next((n for n in ef_nodes if n.get("widgetType") == "button"
+                        and "Agendar" in str((n.get("settings") or {}).get("text", ""))), {})
+        cta_sec = next((n for n in ef_nodes if "cta-final" == (n.get("settings") or {}).get("css_classes")), {})
+        bs = cta_btn.get("settings") or {}
+        c.add("T29", "S2E-07: fidelidad diseñador (hover, __globals__, _element_width=custom, pseudo, motion guard)",
+              bs.get("button_background_hover_color") == "#0e7a3d"
+              and (bs.get("__globals__") or {}).get("background_color") == "globals/colors?id=brand_green"
+              and (hero_copy.get("settings") or {}).get("_element_width") == "custom"
+              and "background_image" not in (hero_sec.get("settings") or {})
+              and "selector::before" in str((cta_sec.get("settings") or {}).get("custom_css", "")),
+              f"btn_globals={bs.get('__globals__')} hero_bg={(hero_sec.get('settings') or {}).get('background_image')}")
+
+        # T30 — S2E-08: round-trip completo en editor Elementor (purga de todas las claves _ws_*)
+        rt_payload = json.loads(el_ef.read_text(encoding="utf-8"))
+        for n in walk(rt_payload, []):
+            st = n.get("settings") or {}
+            for k in [k for k in st if k.startswith("_ws_")]:
+                st.pop(k, None)
+        rt_f = tmp / "roundtrip_saved.el.json"
+        rt_f.write_text(json.dumps(rt_payload), encoding="utf-8")
+        rc_rt, out_rt, _ = run([PIPE / "lint_elementor_json.py", rt_f, "--strict-v4"])
+        c.add("T30", "S2E-08: round-trip editor Elementor (sin claves _ws_*) pasa lint estricto",
+              rc_rt == 0 and "PASS" in out_rt, f"exit={rc_rt} {out_rt[:120]}")
 
         counts = {"nodes": len(nodes), "flex": len(flex), "ids": len(ids)}
 

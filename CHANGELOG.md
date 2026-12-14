@@ -4,6 +4,30 @@ All notable changes to the `stitch2elementor` skill are documented here.
 
 ---
 
+## [32.0.0] - 2026-12-14 — FIDELIDAD DE DISEÑADOR CDP, NOVAMIRA NATIVO Y ROUND-TRIP ELEMENTOR 4.4.3
+
+> Auditoría integral extremo a extremo con pruebas reales sobre `kuamikiachi.org` (Elementor 4.4.3 / Pro 4.4.2, 80 abilities Novamira) y runner Playwright Proxmox CT114.
+
+### Corregido (P0 — Pérdida de contenido, layout y estabilidad PHP/QA)
+- **S2E-01 (`extract_ir.py`)**: preservación completa de texto inline y enlaces dentro de `<p>`, `<h1..h6>`, `<blockquote>` y `<li>` (`full_text()` + `rich_inline_html()`). Corrige la pérdida silenciosa de `<p><a href="/privacidad">Privacidad</a></p>` y énfasis `<strong>`/`<span>`.
+- **S2E-02 (`extract_ir.py`)**: preservación de `padding` cuando uno o más lados valen `0px` (`padding: 48px 0` ya no se descarta por evaluar `0.0` como falso).
+- **S2E-03 (`probe_computed.py` + `extract_ir.py`)**: indexación contextual por ancestro (`by_scoped`: `ancestro.clase>tag|clases`) y blindaje de `by_tag`, eliminando la contaminación `object-fit: cover` de `.card img` hacia el logo del header y de párrafos del cuerpo hacia el footer.
+- **S2E-04 (`extract_ir.py`)**: resolución dinámica de viewports móviles (`<=480px`, soportando `375x812` y `390x844`) y tablet (`<=1024px`), aplicando `typography_font_size_mobile` en widgets `heading`/`text-editor` (antes código muerto en contenedores).
+- **S2E-05 (`clone_elementor_doc.py`, `rollback.py`, `purge_and_verify.py`)**: `_elementor_page_settings` se guarda como array PHP nativo en la rama fallback de Modo C (cumpliendo L7/L24); `rollback.py` usa reflexión segura sobre `Endurance_Page_Cache` (evita Fatal Error estático en PHP 8.3) e invalida `_elementor_element_cache` (Elementor 4.4); `purge_and_verify.py` acepta `?v=` y `?ver=`.
+- **S2E-06 (`qa_assertions.js`, `probe_computed.py`, `verify_parity.py`)**: resolución ascendente de `playwright-core` a prueba de symlinks, soporte nativo `--ws` / `S2E_PLAYWRIGHT_WS` hacia CT114 (`ws://192.168.1.238:3000/playwright`) + fallback `/usr/bin/chromium`, SHA-256 por captura PNG y las 7 aserciones `#vetado` de la Regla del Único Certificador (acotando `logoSize` al header real y excluyendo iconos `.e-font-icon-svg` de `noGiantSVG`).
+
+### Añadido (P1/P2 — Fidelidad CDP, Round-Trip y Gobernanza Novamira MCP)
+- **S2E-07 (`probe_computed.py` + `compile_ir_to_elementor.py`)**: captura CDP `CSS.getMatchedStylesForNode` para expresiones fluidas `clamp()` (`unit: "custom"`), variables `var(--*)`, estados `:hover`/`:focus`, pseudo-elementos `::before`/`::after` (`custom_css` puntual) y guarda anti-solape `.elementor-motion-effects-layer`. Estilizado nativo completo de `w_button` (fondo, radio, padding, borde ghost y hover), columnas flex proporcionales (`_element_width: "custom"`) y enlace `--brandbook` a `__globals__`.
+- **S2E-08 (`compile_ir_to_elementor.py`, `deploy_elementor.php`)**: normalización numérica sin floats `.0`, limpieza de `_elementor_element_cache` y aplicación opcional de `page_settings` array PHP en `deploy_elementor.php`, más test `T30` de round-trip simulando el re-guardado del editor Elementor (purga de claves `_ws_*`).
+- **S2E-09 (`elementor_schema_probe.py`, `MCP_CONFIGURATION_GUIDE.md`, `contract_test.py`)**: soporte `--client`, integración con `env_loader` (cero parseo manual de `.env`), header `novamira_review`, descubrimiento dinámico de abilities (`create-upload-link`, `check-design`, `get-active-design`), captura de `kit_globals` del Kit activo y puerta `C5` que bloquea plantillas con MCPs deprecados.
+- **S2E-10 (`selftest.py`, `SKILL.md`, `README.md`)**: flag `--schema` para que `T7` no mute `pipeline/elementor_schema.json` en disco; documentación unificada en `v32.0.0`.
+
+### Verificado
+- Re-probeo en vivo contra `kuamikiachi.org`: Elementor `4.4.3` (Pro `4.4.2`), `130` widgets, `80` abilities Novamira (`create-upload-link=True`, `check-design=True`), `15` colores y `16` tipografías globales del Kit.
+- `tests/selftest.py`: **31/31 checks PASS (`exit 0`)**; `tests/contract_test.py`: **0 incumplimientos (`exit 0`)**.
+
+---
+
 ## [31.0.0] - 2026-12-01 — MODO E-FIEL (CSS COMPUTADO) Y CRÍTICA EXTERNA
 
 > Revisión de Neon sobre v30: el computado por nodo no basta para editar; hay que capturar

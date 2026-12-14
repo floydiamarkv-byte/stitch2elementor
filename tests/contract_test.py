@@ -174,6 +174,23 @@ def check_schema_singular(rep):
                 "esquema duplicado/contradictorio (usar el del probe)")
 
 
+def check_no_deprecated_mcps(rep):
+    """C5: las plantillas y guías MCP no deben configurar MCPs prohibidos (INV-1)."""
+    guarded = [
+        ROOT / "mcp_config.example.json",
+        ROOT / "templates" / "mcp_config.example.json",
+        ROOT / "references" / "MCP_CONFIGURATION_GUIDE.md",
+    ]
+    for p in guarded:
+        if not p.exists():
+            continue
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        for forbidden in ("wp-elementor-mcp", "elementor-mcp"):
+            if forbidden in txt:
+                rep.err("C5", str(p.relative_to(ROOT)),
+                        f"referencia a MCP deprecado/prohibido '{forbidden}' (SSOT: novamira-mcp)")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Contrato doc↔disco↔CLI")
     ap.add_argument("--json", help="Escribe reporte JSON")
@@ -185,6 +202,7 @@ def main():
     check_commands(rep)
     check_no_legacy_prefix(rep)
     check_schema_singular(rep)
+    check_no_deprecated_mcps(rep)
 
     payload = {
         "ok": not rep.errors,
