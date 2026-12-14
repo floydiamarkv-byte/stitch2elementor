@@ -14,3 +14,8 @@ s2e_backups/
 probe.html
 styles.css
 .env
+
+# artefactos locales (no versionar)
+node_modules/
+.agent/
+archive/
